@@ -1,0 +1,73 @@
+# EasyW2IN
+
+**つなげて作る、自分だけのInput。**
+
+EasyW2IN は、プログラミング経験が少ない利用者でも、GUI とチェーンプログラミングで独自の W2IN Input を制作できる Web ベースの開発環境です。アカウント不要、専用バックエンド不要で、制作データの処理はブラウザ内で完結します。
+
+開発者: かくりつ（KAKURITU-P）
+
+## 状態
+
+初期開発中の試作です。Public 化と GitHub Pages 公開は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
+
+## 主な機能
+
+- **Project** - IndexedDB による複数プロジェクト管理、プロジェクトファイル（第一候補 `.ew2in`）への入出力
+- **Designer** - Vertical / Horizontal / Grid / Free コンテナと、Button / Label / Slider / Switch / Text / D-Pad / Joystick / Touchpad / Progress の配置
+- **Chains** - イベント駆動のノードエディター。分岐、変数、待機、繰り返し
+- **Preview** - 実際に出力する HTML/CSS/JS を sandbox iframe と模擬 W2IN SDK で実行
+- **Export** - 権限の抽出、アイコン、Ed25519 署名、`.w2in` パッケージ生成と自己検査
+
+## W2IN 参照
+
+- 参照仕様: W2IN 1.0 RC2（`spec-v1.0-rc2` / commit `59d2e15`）
+- パッケージ形式: `specVersion` 0.1
+- セッションプロトコル: `protocolVersion` 1
+- 詳細: [W2IN 参照記録](docs/w2in-reference.md)
+
+W2IN の規格・Runtime・SDK はこのリポジトリに含みません。EasyW2IN 独自の機能を W2IN Runtime に要求しません。
+
+## 起動
+
+ビルドは不要です。任意の静的 HTTP サーバーでリポジトリ直下を配信してください。
+
+```powershell
+python -m http.server 8080
+# http://localhost:8080/
+```
+
+`file://` では ES Modules と IndexedDB が制限されるため、HTTP で起動してください。
+
+## テスト
+
+Deno を使用します。
+
+```powershell
+deno task test
+```
+
+## 構成
+
+```
+index.html            アプリの入口
+src/core/             プロジェクト、W2IN、ZIP、暗号、保存
+src/ui/               Designer / Chains / Preview / Export
+src/runtime/          生成パッケージに同梱するチェーン実行系
+src/lib/              i18n などの小さな共通処理
+vendor/               サードパーティ（ライセンス同梱）
+styles/               アプリのスタイル
+docs/                 設計・検証記録
+tests/                Deno テスト
+```
+
+## セキュリティ
+
+- 秘密鍵はブラウザ内で生成し、外部へ送信しません。プロジェクトや `.w2in` には同梱しません。
+- Preview は `sandbox="allow-scripts"` の iframe で実行し、親のデータやネットワークへアクセスできないようにします。
+- 生成や署名は安全性の証明・公式認定ではありません。
+
+詳細: [セキュリティ設計](docs/05-security-design.md)
+
+## ライセンス
+
+Apache License 2.0（`LICENSE`）。生成物のライセンスは制作者が選択できます。同梱ライブラリの条件は `NOTICE` を参照してください。

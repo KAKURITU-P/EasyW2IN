@@ -1,0 +1,12 @@
+* text=auto
+*.md text
+*.js text
+*.json text
+*.css text
+*.html text
+*.txt text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.w2in binary
+*.ew2in binary

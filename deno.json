@@ -1,0 +1,13 @@
+{
+  "tasks": {
+    "test": "deno test --allow-read tests/",
+    "fixture": "deno run --allow-read --allow-write tools/build-sample.js",
+    "serve": "python -m http.server 8088"
+  },
+  "lint": {
+    "exclude": ["vendor/", "src/runtime/"],
+    "rules": {
+      "exclude": ["no-window", "no-window-prefix"]
+    }
+  }
+}

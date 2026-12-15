@@ -1,0 +1,57 @@
+import {
+  createDefaultProject,
+  exportProjectFile,
+  importProjectFile,
+  validateProject,
+} from "../src/core/project.js";
+import { assetPath, encoder } from "../src/core/util.js";
+import { sha256Hex } from "../src/core/crypto.js";
+import { writeZip } from "../src/core/zip.js";
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message || "assertion failed");
+}
+function equal(actual, expected, message) {
+  if (actual !== expected) throw new Error(`${message || "values differ"}: ${actual} !== ${expected}`);
+}
+
+Deno.test("project file roundtrip keeps assets", async () => {
+  const project = createDefaultProject("Roundtrip");
+  const data = encoder.encode("fake png bytes");
+  const meta = { id: "asset_1", name: "icon.png", mime: "image/png", size: data.length, sha256: await sha256Hex(data) };
+  meta.path = assetPath(meta);
+  project.assets[meta.id] = meta;
+  project.export.iconAssetId = meta.id;
+  const assets = new Map([[meta.id, { meta, data }]]);
+
+  const bytes = exportProjectFile(project, assets);
+  const imported = await importProjectFile(bytes);
+  equal(imported.project.name, "Roundtrip", "name");
+  equal(imported.project.assets.asset_1.name, "icon.png", "asset metadata");
+  equal(Array.from(imported.assets.get("asset_1").data).join(","), Array.from(data).join(","), "asset bytes");
+});
+
+Deno.test("project export fails closed on a missing asset", () => {
+  const project = createDefaultProject("Missing asset");
+  project.assets.asset_1 = { id: "asset_1", name: "icon.png", mime: "image/png", size: 3, path: "assets/asset_1-icon.png" };
+  let failed = false;
+  try { exportProjectFile(project, new Map()); } catch { failed = true; }
+  equal(failed, true, "missing asset must fail");
+});
+
+Deno.test("project import fails closed on a missing asset", async () => {
+  const project = createDefaultProject("Missing asset");
+  project.assets.asset_1 = { id: "asset_1", name: "icon.png", mime: "image/png", size: 3, path: "assets/asset_1-icon.png" };
+  const bytes = writeZip([{ name: "project.json", data: encoder.encode(JSON.stringify(project)) }]);
+  let failed = false;
+  try { await importProjectFile(bytes); } catch { failed = true; }
+  equal(failed, true, "missing asset must fail");
+});
+
+Deno.test("project validation reports broken chain connections", () => {
+  const project = createDefaultProject("Broken chain");
+  project.chains.nodes = [{ id: "c1", type: "event", x: 0, y: 0, params: { event: "tap" } }];
+  project.chains.connections = [{ id: "e1", from: { node: "c1", port: "out" }, to: { node: "missing", port: "in" } }];
+  const result = validateProject(project);
+  assert(result.errors.length > 0, "expected errors");
+});

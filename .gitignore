@@ -1,0 +1,28 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Dependencies / build outputs
+node_modules/
+dist/
+build/
+coverage/
+*.log
+
+# Generated packages and projects
+*.w2in
+*.ew2in
+!tests/fixtures/*.w2in
+!tests/fixtures/*.ew2in
+
+# Secrets and local configuration
+.env
+.env.*
+keys/
+*.private
+*.seed
+*.pem
+local.properties

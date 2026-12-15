@@ -1,0 +1,15 @@
+EasyW2IN
+Copyright 2026 かくりつ (KAKURITU-P)
+
+This product includes software developed by third parties:
+
+- @noble/ed25519 2.3.0 (bundled by jsDelivr), MIT License,
+  Copyright (c) 2019 Paul Miller (https://paulmillr.com/).
+  Vendored as vendor/noble-ed25519.js; the license text is in
+  vendor/noble-ed25519.LICENSE.txt.
+
+W2IN is an independent specification and runtime project. EasyW2IN references
+the public W2IN specification but does not include the W2IN runtime, the W2IN
+SDK, or any W2IN package. W2IN is licensed separately by its authors.
+
+The Apache License 2.0 text for EasyW2IN is in LICENSE.
