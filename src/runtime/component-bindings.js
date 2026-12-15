@@ -15,6 +15,11 @@
     return dy >= 0 ? "down" : "up";
   }
 
+  function usesDoubleTap(usedEvents, source) {
+    var map = usedEvents || {};
+    return (map["*"] || []).indexOf("doubleTap") >= 0 || (map[source] || []).indexOf("doubleTap") >= 0;
+  }
+
   function bind(root, runtime, options) {
     if (!root || !runtime) return function () {};
     options = options || {};
@@ -42,6 +47,7 @@
       if (element.__easyw2inBound) return;
       element.__easyw2inBound = true;
       var source = element.getAttribute("data-node-id");
+      var delayDouble = usesDoubleTap(options.usedEvents, source);
       var state = null;
       var longTimer = 0;
       var singleTimer = 0;
@@ -68,20 +74,25 @@
         element.classList.remove("is-pressed");
         if (cancelled) {
           emit("cancel", { reason: "pointercancel" }, source);
+          runtime.releaseSource(source);
           return;
         }
         emit("release", { x: held.x, y: held.y }, source);
-        if (held.long) return;
-        if (singleTimer) {
-          clearTimeout(singleTimer);
-          singleTimer = 0;
-          emit("doubleTap", { x: held.x, y: held.y }, source);
-        } else {
-          singleTimer = setTimeout(function () {
-            singleTimer = 0;
+        if (!held.long) {
+          if (!delayDouble) {
             emit("tap", { x: held.x, y: held.y }, source);
-          }, DOUBLE_TAP_MS);
+          } else if (singleTimer) {
+            clearTimeout(singleTimer);
+            singleTimer = 0;
+            emit("doubleTap", { x: held.x, y: held.y }, source);
+          } else {
+            singleTimer = setTimeout(function () {
+              singleTimer = 0;
+              emit("tap", { x: held.x, y: held.y }, source);
+            }, DOUBLE_TAP_MS);
+          }
         }
+        runtime.releaseSource(source);
       }
 
       on(element, "pointerup", function (event) { event.preventDefault(); finish(event, false); });
@@ -100,6 +111,7 @@
       var source = element.getAttribute("data-node-id");
       on(element, "input", function () {
         emit("change", { value: Number(element.value) }, source);
+        runtime.releaseSource(source);
       });
     });
 
@@ -111,6 +123,7 @@
       if (!input) return;
       on(input, "change", function () {
         emit("change", { value: !!input.checked }, source);
+        runtime.releaseSource(source);
       });
     });
 
@@ -124,9 +137,11 @@
         if (now - last < 100) return;
         last = now;
         emit("change", { value: element.value }, source);
+        runtime.releaseSource(source);
       });
       on(element, "change", function () {
         emit("change", { value: element.value }, source);
+        runtime.releaseSource(source);
       });
     });
 
@@ -136,26 +151,28 @@
       var source = element.getAttribute("data-node-id");
       Array.prototype.forEach.call(element.querySelectorAll("[data-dir]"), function (key) {
         var dir = key.getAttribute("data-dir");
-        var active = false;
+        var activePointer = null;
         function down(event) {
-          if (active) return;
-          active = true;
+          if (activePointer !== null) return;
+          activePointer = event.pointerId;
           event.preventDefault();
           capture(key, event);
           key.classList.add("is-pressed");
           emit("press", { direction: dir }, source);
         }
         function up(event, cancelled) {
-          if (!active) return;
-          active = false;
+          if (activePointer === null) return;
+          if (event.pointerId != null && event.pointerId !== activePointer) return;
+          activePointer = null;
           key.classList.remove("is-pressed");
           if (cancelled) emit("cancel", { direction: dir, reason: "pointercancel" }, source);
           else emit("release", { direction: dir }, source);
+          runtime.releaseSource(source, dir);
         }
         on(key, "pointerdown", down);
         on(key, "pointerup", function (event) { event.preventDefault(); up(event, false); });
         on(key, "pointercancel", function (event) { up(event, true); });
-        on(key, "lostpointercapture", function (event) { if (active) up(event, true); });
+        on(key, "lostpointercapture", function (event) { if (activePointer !== null) up(event, true); });
       });
     });
 
@@ -210,6 +227,7 @@
         setKnob(0, 0);
         if (cancelled) {
           emit("cancel", { reason: "pointercancel" }, source);
+          runtime.releaseSource(source);
           return;
         }
         emit("release", {}, source);
@@ -217,6 +235,7 @@
           var p = point(event);
           emit("flick", { dx: Math.round(p.x), dy: Math.round(p.y), direction: direction(p.x, p.y) }, source);
         }
+        runtime.releaseSource(source);
       }
       on(element, "pointerup", function (event) { event.preventDefault(); finish(event, false); });
       on(element, "pointercancel", function (event) { finish(event, true); });
@@ -227,6 +246,7 @@
       if (element.__easyw2inBound) return;
       element.__easyw2inBound = true;
       var source = element.getAttribute("data-node-id");
+      var delayDouble = usesDoubleTap(options.usedEvents, source);
       var state = null;
       var longTimer = 0;
       var singleTimer = 0;
@@ -273,6 +293,7 @@
         element.classList.remove("is-pressed");
         if (cancelled) {
           emit("cancel", { reason: "pointercancel" }, source);
+          runtime.releaseSource(source);
           return;
         }
         emit("release", { x: held.x, y: held.y }, source);
@@ -281,10 +302,16 @@
           var dx = event.clientX - held.startX;
           var dy = event.clientY - held.startY;
           emit("flick", { dx: dx, dy: dy, direction: direction(dx, dy) }, source);
+          runtime.releaseSource(source);
           return;
         }
-        if (held.long || held.moved > 10) return;
-        if (singleTimer) {
+        if (held.long || held.moved > 10) {
+          runtime.releaseSource(source);
+          return;
+        }
+        if (!delayDouble) {
+          emit("tap", { x: held.x, y: held.y }, source);
+        } else if (singleTimer) {
           clearTimeout(singleTimer);
           singleTimer = 0;
           emit("doubleTap", { x: held.x, y: held.y }, source);
@@ -294,6 +321,7 @@
             emit("tap", { x: held.x, y: held.y }, source);
           }, DOUBLE_TAP_MS);
         }
+        runtime.releaseSource(source);
       }
       on(element, "pointerup", function (event) { event.preventDefault(); finish(event, false); });
       on(element, "pointercancel", function (event) { finish(event, true); });
@@ -306,5 +334,5 @@
     };
   }
 
-  global.EasyW2INBindings = { bind: bind, version: "0.1.0" };
+  global.EasyW2INBindings = { bind: bind, usesDoubleTap: usesDoubleTap, version: "0.1.0" };
 })(typeof globalThis !== "undefined" ? globalThis : this);

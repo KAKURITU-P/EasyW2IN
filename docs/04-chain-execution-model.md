@@ -110,34 +110,38 @@ step(run):
 
 ## 7. 入力の所有権（キー台帳）
 
-押しっぱなしを防ぐため、Session がキーとポインタボタンの所有者集合を持つ。
+押しっぱなしを防ぐため、Session がキーとポインタボタンの所有者集合を持つ。所有者は Run ではなく、入力の寿命を表す。
 
 ```
-keyOwners: Map<code, Set<runId>>
-buttonOwners: Map<"left"|"right", Set<runId>>
+keyOwners:    Map<code, Set<ownerId>>
+buttonOwners: Map<"left"|"right", Set<ownerId>>
+ownerId:
+  session                             明示解放まで（key.down の既定）
+  source:<componentId>[:<direction>]   コンポーネントの操作期間
+  run:<runId>                         チェーン実行の期間
 ```
 
-- `key.down(code)`:
-  - 所有者が空なら `W2IN.key.down(code)` を送る。成功または受理なら所有者に Run を追加。
-  - 既に同じ Run が所有者なら何もしない（二重 down を防ぐ）。
-  - ack が `ok:false` なら台帳に追加せず、エラーを記録する。
-- `key.up(code)`:
-  - 所有者から Run を除く。最後の所有者なら `W2IN.key.up(code)` を送る。
-  - 所有者でない Run の up は送らない。
-- ボタンも同様。
-- Run の終了・キャンセル時は、その Run が保持するキーとボタンを **後から取得した順（LIFO）** に解放する。
-- `visibilitychange`（hidden）、`pagehide`、`beforeunload`、`input.released` 受信時は `W2IN.releaseAll()` を呼び、台帳を空にする。
-- Runtime が `input.released` を通知した場合、台帳を再送しない（W2IN の規範に合わせる）。
+- `key.down` は `hold` パラメーター（`session` / `source` / `run`）で所有者を選ぶ。`pointer.button` の down も同様。
+- 最初の所有者だけ `W2IN.key.down(code)`（または `pointer.button(button, true)`）を送る。同じ所有者の二重 down は無視する。
+- 最後の所有者が外れたときだけ up を送る。ack が `ok:false` なら所有者に追加しない。
+- `key.up(code)` は**明示的な全解放**であり、そのキーの全所有者を外して up を 1 回送る。別 Run の release チェーンから press チェーンの保持を解放できる。
+- コンポーネントの pointerup / pointercancel は、そのコンポーネントの `source` 所有者を解放する（bindings が呼ぶ）。
+- Run の終了・キャンセル時は、その Run の `run` 所有者だけを解放する。`session` / `source` 所有者は、明示解放・操作終了・Session 終了まで残る。
+- `key.tap` は同じキーが保持中なら送らない（`key_already_held` をログに残す）。
+- `visibilitychange`（hidden）、transport 切断、権限剥奪、`input.released` 受信、Session 終了時は `W2IN.releaseAll()` を呼び、台帳を空にする。Runtime が既に解放した場合は台帳だけを空にして再送しない。
+- 取得順は `holdOrder` に記録する。単一キーの解放は最後の所有者が外れたときに行い、一括解放は W2IN Runtime の `releaseAll` に委ねる。
 
 ## 8. キャンセルとタイマー
 
-- Run は Session の `cancelled` 集合に登録され、キャンセル時に:
+- Run キャンセル時:
   1. 保留タイマーをすべて `clearTimeout` / `clearInterval`。
-  2. 保持入力を LIFO で解放。
-  3. 以降の `step` 呼び出しを無視。
-- `timer` イベントは Session の `setInterval` を持ち、Session 終了時にすべて停止する。
+  2. その Run が所有する `run` 入力を解放する。
+  3. 以降の `step` 呼び出しを無視する。
+- `timer` イベントノードはそれぞれ独立した `setInterval` と tick を持つ。発火は `{tick, timerNodeId}` を運び、該当ノードだけが Run を開始する。
+- ページ非表示時は timer を停止して入力を解放し、表示時に再開する。停止中の tick は補完しない。
+- Session 終了時は timer をすべて停止する。
 - `wait` のタイマーは Run 固有。
-- ページ終了時は `stop` イベントを発火してから全 Run をキャンセルする（stop チェーンにも実行上限を適用）。
+- ページ終了時は `stop` イベントを発火してから全 Run をキャンセルする（stop チェーンにも実行上限を適用する）。
 
 ## 9. 権限・エラー
 

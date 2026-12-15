@@ -1,11 +1,12 @@
 import { getLanguage, initLanguage, setLanguage, t } from "./lib/i18n.js";
-import { dbDelete, dbGet, dbGetAll, dbPut, getSetting, openDatabase, setSetting } from "./core/db.js";
+import { dbGet, dbGetAll, dbPut, dbTransaction, getSetting, openDatabase, setSetting } from "./core/db.js";
 import {
   createDefaultProject,
   duplicateProject,
   exportProjectFile,
   importProjectFile,
   normalizeProject,
+  remapProjectIds,
 } from "./core/project.js";
 import { ProjectStore } from "./core/store.js";
 import { newId } from "./core/ids.js";
@@ -16,7 +17,7 @@ import * as designerView from "./ui/designer.js";
 import * as chainsView from "./ui/chains.js";
 import * as previewView from "./ui/preview.js";
 import * as exportView from "./ui/export.js";
-import { el } from "./ui/dom.js";
+import { confirmDialog, el } from "./ui/dom.js";
 
 const VIEWS = {
   projects: projectsView,
@@ -255,11 +256,17 @@ const api = {
     return copy;
   },
   async deleteProject(id) {
-    await dbDelete("projects", id);
-    const assets = await dbGetAll("assets");
-    for (const asset of assets) {
-      if (asset.projectId === id) await dbDelete("assets", asset.id);
-    }
+    await dbTransaction(["projects", "assets"], "readwrite", (tx) => {
+      tx.objectStore("projects").delete(id);
+      const assetsStore = tx.objectStore("assets");
+      const cursorRequest = assetsStore.openCursor();
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result;
+        if (!cursor) return;
+        if (cursor.value.projectId === id) cursor.delete();
+        cursor.continue();
+      };
+    });
     if (state.project?.id === id) {
       state.project = null;
       state.assets = new Map();
@@ -278,11 +285,21 @@ const api = {
   async importProjectFile(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const imported = await importProjectFile(bytes);
-    await saveProjectRecord(imported.project, imported.assets);
-    await openProjectRecord(imported.project);
+    const existing = await dbGet("projects", imported.project.id);
+    const replace = existing
+      ? await confirmDialog({
+          title: t("projects.importConflictTitle"),
+          message: t("projects.importConflict", { name: existing.name }),
+          confirmLabel: t("common.replace"),
+          danger: true,
+        })
+      : false;
+    const remapped = remapProjectIds(imported.project, imported.assets, { replaceProjectId: !replace });
+    await saveProjectRecord(remapped.project, remapped.assets);
+    await openProjectRecord(remapped.project);
     navigate("designer");
     toast(t("toast.imported"));
-    return imported.project;
+    return remapped.project;
   },
 };
 
@@ -298,11 +315,14 @@ async function loadAssetsForProject(projectId) {
 }
 
 async function saveProjectRecord(project, assets) {
-  await dbPut("projects", project);
   const referenced = new Set(Object.keys(project.assets || {}));
+  for (const id of referenced) {
+    if (!assets.has(id)) throw new Error(`asset is missing from the project: ${id}`);
+  }
+  const assetRecords = [];
   for (const [id, asset] of assets) {
     if (!referenced.has(id)) continue;
-    await dbPut("assets", {
+    assetRecords.push({
       id,
       projectId: project.id,
       name: asset.meta?.name || "asset.bin",
@@ -311,10 +331,19 @@ async function saveProjectRecord(project, assets) {
       blob: new Blob([asset.data], { type: asset.meta?.mime || "application/octet-stream" }),
     });
   }
-  const existing = await dbGetAll("assets");
-  for (const record of existing) {
-    if (record.projectId === project.id && !referenced.has(record.id)) await dbDelete("assets", record.id);
-  }
+  await dbTransaction(["projects", "assets"], "readwrite", (tx) => {
+    tx.objectStore("projects").put(project);
+    const assetsStore = tx.objectStore("assets");
+    for (const record of assetRecords) assetsStore.put(record);
+    const cursorRequest = assetsStore.openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) return;
+      const record = cursor.value;
+      if (record.projectId === project.id && !referenced.has(record.id)) cursor.delete();
+      cursor.continue();
+    };
+  });
 }
 
 async function openProjectRecord(record) {

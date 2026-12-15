@@ -8,7 +8,7 @@ EasyW2IN は、プログラミング経験が少ない利用者でも、GUI と�
 
 ## 状態
 
-初期開発中の試作です。Public 化と GitHub Pages 公開は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
+初期開発中の試作です。GitHub Pages 公開と正式 Release は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
 
 ## 主な機能
 
@@ -20,7 +20,7 @@ EasyW2IN は、プログラミング経験が少ない利用者でも、GUI と�
 
 ## W2IN 参照
 
-- 参照仕様: W2IN 1.0 RC2（`spec-v1.0-rc2` / commit `59d2e15`）
+- 参照仕様: W2IN 1.0（`spec-v1.0` / commit `e1abd50`）
 - パッケージ形式: `specVersion` 0.1
 - セッションプロトコル: `protocolVersion` 1
 - 詳細: [W2IN 参照記録](docs/w2in-reference.md)
@@ -71,6 +71,7 @@ tests/                Deno テスト
 - [検証記録](docs/07-verification.md)
 - [未決定事項・制限事項](docs/08-open-questions.md)
 - [UI/UX 品質監査](docs/09-ui-audit.md)
+- [コンポーネント設計の再評価](docs/10-component-design-review.md)
 - [W2IN 参照記録](docs/w2in-reference.md)
 
 ## セキュリティ

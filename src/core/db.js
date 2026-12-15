@@ -64,6 +64,25 @@ export function dbClear(store) {
   return withStore(store, "readwrite", (objectStore) => objectStore.clear());
 }
 
+/** Run several stores in one atomic IndexedDB transaction. */
+export async function dbTransaction(stores, mode, callback) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode);
+    let result;
+    try {
+      result = callback(tx);
+    } catch (error) {
+      try { tx.abort(); } catch { /* already aborted */ }
+      reject(error);
+      return;
+    }
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+  });
+}
+
 export async function getSetting(key, fallback = null) {
   const record = await dbGet("settings", key);
   return record ? record.value : fallback;

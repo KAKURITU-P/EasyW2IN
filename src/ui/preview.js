@@ -45,6 +45,7 @@ export function mount(container, ctx) {
   let errorCount = 0;
   let frame = null;
   let frameLoaded = false;
+  let frameHtml = "";
   let pendingConfig = null;
   let held = { keys: [], buttons: [] };
   let variables = {};
@@ -127,7 +128,7 @@ export function mount(container, ctx) {
 
   function renderFrame() {
     frameWrap.replaceChildren();
-    const html = generatePreviewHtml(project, {
+    frameHtml = generatePreviewHtml(project, {
       runtimeSource: sources.chainRuntime,
       bindingsSource: sources.bindings,
       mockSdkSource: sources.mockSdk,
@@ -139,11 +140,14 @@ export function mount(container, ctx) {
       class: "preview-frame",
       sandbox: "allow-scripts",
       title: "EasyW2IN Preview",
-      srcdoc: html,
+      src: "src/ui/preview-host.html",
     });
     frameLoaded = false;
     frame.addEventListener("load", () => {
       frameLoaded = true;
+      try {
+        frame.contentWindow.postMessage({ __easyw2inHost: true, nonce, type: "render", html: frameHtml }, "*");
+      } catch { /* the host will show an empty frame */ }
       if (pendingConfig) {
         try { frame.contentWindow.postMessage(pendingConfig, "*"); } catch { /* ignore */ }
         pendingConfig = null;
@@ -190,7 +194,7 @@ export function mount(container, ctx) {
     }
   }
 
-  window.addEventListener("message", (event) => {
+  const onWindowMessage = (event) => {
     if (!frame || event.source !== frame.contentWindow) return;
     const data = event.data;
     if (!data || data.__easyw2inPreview !== true || data.nonce !== nonce) return;
@@ -238,7 +242,8 @@ export function mount(container, ctx) {
       default:
         break;
     }
-  });
+  };
+  window.addEventListener("message", onWindowMessage);
 
   function renderControls() {
     const presetButtons = el("div", { class: "button-grid" },
@@ -397,7 +402,12 @@ export function mount(container, ctx) {
   return () => {
     unsubscribe();
     resizeObserver.disconnect();
-    if (frame) frame.srcdoc = "";
+    window.removeEventListener("message", onWindowMessage);
+    if (frame) {
+      frame.srcdoc = "";
+      frame.remove();
+      frame = null;
+    }
   };
 }
 

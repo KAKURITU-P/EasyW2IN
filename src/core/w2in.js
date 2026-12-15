@@ -1,7 +1,7 @@
 /**
  * W2IN 0.1 package build/inspect, independent of the W2IN runtime.
  *
- * Reference: W2IN spec-v1.0-rc2 (59d2e15), spec/03-package-format.md and
+ * Reference: W2IN 1.0 (spec-v1.0, e1abd50), spec/03-package-format.md and
  * schemas/manifest.schema.json. This module does not import or modify the W2IN
  * reference implementation.
  */
@@ -292,6 +292,7 @@ export async function inspectPackage(bytes) {
       maxEntryBytes: MAX_ENTRY_BYTES,
       maxTotalBytes: MAX_TOTAL_BYTES,
       maxPathLength: MAX_PATH_LENGTH,
+      maxArchiveBytes: MAX_PACKAGE_BYTES,
     });
   } catch (error) {
     check(checks, "zip.read", "fail", error.message);

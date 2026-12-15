@@ -1,4 +1,5 @@
 import { newId } from "./ids.js";
+import { componentSupportsEvent } from "./component-events.js";
 
 export const EVENT_TYPES = {
   press: { ja: "押下", en: "Press", payload: ["sourceId", "direction", "x", "y"] },
@@ -89,7 +90,19 @@ export const NODE_DEFS = {
     title: { ja: "キー押下", en: "Key down" },
     inputs: ["in"],
     outputs: ["out"],
-    fields: [{ key: "code", type: "key", default: "A" }],
+    fields: [
+      { key: "code", type: "key", default: "A" },
+      {
+        key: "hold",
+        type: "select",
+        default: "session",
+        options: [
+          { value: "session", labelKey: "chains.hold.session" },
+          { value: "source", labelKey: "chains.hold.source" },
+          { value: "run", labelKey: "chains.hold.run" },
+        ],
+      },
+    ],
   },
   "key.up": {
     category: "action",
@@ -117,7 +130,7 @@ export const NODE_DEFS = {
     title: { ja: "テキスト送信", en: "Send text" },
     inputs: ["in"],
     outputs: ["out"],
-    fields: [{ key: "text", type: "text", default: "" }],
+    fields: [{ key: "text", type: "value", default: valueRef("literal", "") }],
   },
   "pointer.move": {
     category: "action",
@@ -137,6 +150,17 @@ export const NODE_DEFS = {
     fields: [
       { key: "button", type: "select", options: ["left", "right"], default: "left" },
       { key: "down", type: "boolean", default: true },
+      {
+        key: "hold",
+        type: "select",
+        default: "session",
+        showIf: { field: "down", equals: true },
+        options: [
+          { value: "session", labelKey: "chains.hold.session" },
+          { value: "source", labelKey: "chains.hold.source" },
+          { value: "run", labelKey: "chains.hold.run" },
+        ],
+      },
     ],
   },
   "pointer.click": {
@@ -222,12 +246,18 @@ export const NODE_CATEGORIES = [
   { id: "group", ja: "共通チェーン", en: "Common chains" },
 ];
 
+export function defaultParamsFor(type) {
+  const def = NODE_DEFS[type];
+  if (!def) return {};
+  const params = {};
+  for (const field of def.fields) params[field.key] = fieldDefault(field);
+  return params;
+}
+
 export function createChainNode(type, x = 80, y = 80) {
   const def = NODE_DEFS[type];
   if (!def) throw new Error(`unknown chain node type: ${type}`);
-  const params = {};
-  for (const field of def.fields) params[field.key] = fieldDefault(field);
-  return { id: newId("c"), type, x, y, params };
+  return { id: newId("c"), type, x, y, params: defaultParamsFor(type) };
 }
 
 export function portExists(nodeType, port, direction) {
@@ -307,11 +337,11 @@ export function validateChainGraph(chains, designerRoot = null) {
     toUsed.add(toKey);
   }
 
-  const componentIds = new Set();
+  const componentTypes = new Map();
   if (designerRoot) {
     const walk = (node) => {
       if (["button", "slider", "switch", "text-input", "dpad", "joystick", "touchpad"].includes(node.type)) {
-        componentIds.add(node.id);
+        componentTypes.set(node.id, node.type);
       }
       (node.children || []).forEach(walk);
     };
@@ -327,8 +357,12 @@ export function validateChainGraph(chains, designerRoot = null) {
     if (node.type === "event") {
       if (!EVENT_TYPES[node.params?.event]) errors.push(`unknown event: ${node.params?.event}`);
       if (node.params?.sourceId) {
-        if (designerRoot && !componentIds.has(node.params.sourceId)) {
-          errors.push(`event source does not exist: ${node.params.sourceId}`);
+        if (designerRoot) {
+          const sourceType = componentTypes.get(node.params.sourceId);
+          if (!sourceType) errors.push(`event source does not exist: ${node.params.sourceId}`);
+          else if (!componentSupportsEvent(sourceType, node.params.event)) {
+            errors.push(`${sourceType} does not emit event ${node.params.event}`);
+          }
         }
         if (!fromUsed.has(`${node.id}:out`)) warnings.push(`event has no outgoing connection: ${node.id}`);
       }

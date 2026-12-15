@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>EasyW2IN preview host</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+  </style>
+</head>
+<body>
+  <script>
+    /*
+     * Host for EasyW2IN Preview. The editor's strict CSP does not apply to this
+     * document (it is loaded as a real same-origin file), so the generated Input
+     * can run with its own sandboxed inline-script document below.
+     */
+    (function () {
+      "use strict";
+      var nonce = "";
+      var nested = null;
+      var nestedLoaded = false;
+      var pendingConfig = null;
+
+      function forwardConfig(message) {
+        if (!nested || !nested.contentWindow) return;
+        if (!nestedLoaded) {
+          pendingConfig = message;
+          return;
+        }
+        nested.contentWindow.postMessage(message, "*");
+      }
+
+      window.addEventListener("message", function (event) {
+        if (event.source !== window.parent) return;
+        var data = event.data;
+        if (!data || data.__easyw2inHost !== true) return;
+        if (data.type === "render") {
+          nonce = String(data.nonce || "");
+          pendingConfig = null;
+          nestedLoaded = false;
+          if (nested) nested.remove();
+          nested = document.createElement("iframe");
+          nested.setAttribute("sandbox", "allow-scripts");
+          nested.setAttribute("title", "EasyW2IN Preview Input");
+          nested.addEventListener("load", function () {
+            nestedLoaded = true;
+            if (pendingConfig) {
+              nested.contentWindow.postMessage(pendingConfig, "*");
+              pendingConfig = null;
+            }
+          });
+          nested.srcdoc = String(data.html || "");
+          document.body.appendChild(nested);
+          return;
+        }
+        if (data.type === "config" && data.nonce === nonce) forwardConfig(data);
+      });
+
+      window.addEventListener("message", function (event) {
+        if (!nested || event.source !== nested.contentWindow) return;
+        var data = event.data;
+        if (!data || data.__easyw2inPreview !== true) return;
+        window.parent.postMessage(data, "*");
+      });
+    })();
+  </script>
+</body>
+</html>

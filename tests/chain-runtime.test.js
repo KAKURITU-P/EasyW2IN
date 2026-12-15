@@ -29,6 +29,41 @@ async function waitFor(predicate, timeout = 4000) {
   }
 }
 
+function fakeClock() {
+  let time = 0;
+  let nextId = 1;
+  const timers = new Map();
+  function add(fn, ms, interval) {
+    const id = nextId++;
+    const delay = Math.max(0, Number(ms) || 0);
+    timers.set(id, { fn, due: time + delay, interval: interval ? Math.max(1, delay) : 0 });
+    return id;
+  }
+  return {
+    setTimeout: (fn, ms) => add(fn, ms, false),
+    clearTimeout: (id) => timers.delete(id),
+    setInterval: (fn, ms) => add(fn, ms, true),
+    clearInterval: (id) => timers.delete(id),
+    now: () => time,
+    advance(ms) {
+      const end = time + ms;
+      while (true) {
+        let pick = null;
+        for (const [id, timer] of timers) {
+          if (timer.due > end) continue;
+          if (!pick || timer.due < pick.timer.due || (timer.due === pick.timer.due && id < pick.id)) pick = { id, timer };
+        }
+        if (!pick) break;
+        time = pick.timer.due;
+        if (pick.timer.interval) pick.timer.due = time + pick.timer.interval;
+        else timers.delete(pick.id);
+        pick.timer.fn();
+      }
+      time = end;
+    },
+  };
+}
+
 function makeSdk() {
   const calls = { down: [], up: [], tap: [], text: [], move: [], button: [], click: [], wheel: [], releaseAll: 0 };
   let denied = false;
@@ -78,17 +113,38 @@ Deno.test("chain runtime presses and releases a key around wait", async () => {
   runtime.stop();
 });
 
-Deno.test("chain runtime shares key ownership between concurrent runs", () => {
+Deno.test("chain runtime shares key ownership between sources", () => {
   const sdk = makeSdk();
   const runtime = makeRuntime(chain(
-    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "A" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
+    [node("ev", "event", { event: "press" }), node("down", "key.down", { code: "A", hold: "source" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
     [edge("ev", "out", "down"), edge("down", "out", "wait")],
   ), sdk);
-  runtime.dispatch("tap", {});
-  runtime.dispatch("tap", {});
+  runtime.dispatch("press", {}, "btnA");
+  runtime.dispatch("press", {}, "btnB");
   equal(sdk.calls.down.length, 1, "only the first owner sends down");
-  runtime.cancelAll();
+  runtime.releaseSource("btnA");
+  equal(sdk.calls.up.length, 0, "the second owner still holds the key");
+  runtime.releaseSource("btnB");
   equal(sdk.calls.up.length, 1, "up only after the last owner ends");
+  runtime.stop();
+});
+
+Deno.test("a press chain leaves a session hold for a later release chain", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("pressEv", "event", { event: "press" }),
+      node("down", "key.down", { code: "A", hold: "session" }),
+      node("releaseEv", "event", { event: "release" }),
+      node("up", "key.up", { code: "A" }),
+    ],
+    [edge("pressEv", "out", "down"), edge("releaseEv", "out", "up")],
+  ), sdk);
+  runtime.dispatch("press", {});
+  equal(sdk.calls.down.join(","), "A", "key pressed");
+  equal(sdk.calls.up.length, 0, "press run ended but the key is still held");
+  runtime.dispatch("release", {});
+  equal(sdk.calls.up.join(","), "A", "release chain in a different run released the key");
   runtime.stop();
 });
 
@@ -169,13 +225,156 @@ Deno.test("chain runtime calls a common chain and returns", () => {
 Deno.test("chain runtime stop releases held input", () => {
   const sdk = makeSdk();
   const runtime = makeRuntime(chain(
-    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "A" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
+    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "A", hold: "run" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
     [edge("ev", "out", "down"), edge("down", "out", "wait")],
   ), sdk);
   runtime.dispatch("tap", {});
   equal(runtime.getState().heldKeys.join(","), "A", "held");
   runtime.stop();
   equal(sdk.calls.up.join(","), "A", "released on stop");
+});
+
+Deno.test("key.tap does not fight a held key", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("pressEv", "event", { event: "press" }),
+      node("down", "key.down", { code: "A", hold: "session" }),
+      node("tapEv", "event", { event: "tap" }),
+      node("tap", "key.tap", { code: "A" }),
+    ],
+    [edge("pressEv", "out", "down"), edge("tapEv", "out", "tap")],
+  ), sdk);
+  runtime.dispatch("press", {});
+  runtime.dispatch("tap", {});
+  equal(sdk.calls.tap.length, 0, "tap skipped while the key is held");
+  runtime.releaseAll();
+  runtime.stop();
+});
+
+Deno.test("cancel releases run holds but keeps session holds", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "A", hold: "run" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
+    [edge("ev", "out", "down"), edge("down", "out", "wait")],
+  ), sdk);
+  runtime.dispatch("tap", {});
+  runtime.cancelAll();
+  equal(sdk.calls.up.join(","), "A", "run-owned key released");
+  runtime.stop();
+
+  const sdk2 = makeSdk();
+  const runtime2 = makeRuntime(chain(
+    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "B", hold: "session" }), node("wait", "wait", { ms: { mode: "literal", value: 5000 } })],
+    [edge("ev", "out", "down"), edge("down", "out", "wait")],
+  ), sdk2);
+  runtime2.dispatch("tap", {});
+  runtime2.cancelAll();
+  equal(sdk2.calls.up.length, 0, "session hold survives a run cancel");
+  runtime2.releaseAll();
+  equal(sdk2.calls.releaseAll, 1, "session release uses releaseAll");
+  runtime2.stop();
+});
+
+Deno.test("permission revocation releases held input", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [node("ev", "event", { event: "tap" }), node("down", "key.down", { code: "A", hold: "session" })],
+    [edge("ev", "out", "down")],
+  ), sdk);
+  runtime.dispatch("tap", {});
+  equal(runtime.getState().heldKeys.join(","), "A");
+  runtime.onPermissionsChanged({ revoked: ["input.keyboard"] });
+  equal(sdk.calls.releaseAll, 1, "releaseAll on revocation");
+  equal(runtime.getState().heldKeys.length, 0, "ledger cleared");
+  runtime.stop();
+});
+
+Deno.test("pointer button press and release span runs", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("pressEv", "event", { event: "press" }),
+      node("bdown", "pointer.button", { button: "left", down: true, hold: "session" }),
+      node("releaseEv", "event", { event: "release" }),
+      node("bup", "pointer.button", { button: "left", down: false }),
+    ],
+    [edge("pressEv", "out", "bdown"), edge("releaseEv", "out", "bup")],
+  ), sdk);
+  runtime.dispatch("press", {});
+  equal(JSON.stringify(sdk.calls.button), JSON.stringify([["left", true]]), "button down");
+  runtime.dispatch("release", {});
+  equal(JSON.stringify(sdk.calls.button), JSON.stringify([["left", true], ["left", false]]), "button up");
+  runtime.stop();
+});
+
+Deno.test("text.send reads the event value", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [node("ev", "event", { event: "change" }), node("send", "text.send", { text: { mode: "event", path: "value" } })],
+    [edge("ev", "out", "send")],
+  ), sdk);
+  runtime.dispatch("change", { value: "hello" });
+  equal(sdk.calls.text.join(","), "hello", "text from event");
+  runtime.stop();
+});
+
+Deno.test("timer event nodes fire independently", () => {
+  const clock = fakeClock();
+  const logs = [];
+  const runtime = Runtime.createRuntime({
+    chains: chain(
+      [
+        node("fastEv", "event", { event: "timer", interval: 50 }),
+        node("fastLog", "log", { message: "fast" }),
+        node("slowEv", "event", { event: "timer", interval: 100 }),
+        node("slowLog", "log", { message: "slow" }),
+      ],
+      [edge("fastEv", "out", "fastLog"), edge("slowEv", "out", "slowLog")],
+    ),
+    sdk: makeSdk(),
+    log: (message) => logs.push(message),
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    setInterval: clock.setInterval,
+    clearInterval: clock.clearInterval,
+    now: clock.now,
+  });
+  runtime.start();
+  clock.advance(300);
+  equal(logs.filter((message) => message.includes("fast")).length, 6, "fast timer count");
+  equal(logs.filter((message) => message.includes("slow")).length, 3, "slow timer count");
+  runtime.stop();
+});
+
+Deno.test("timers pause while hidden and resume when visible", () => {
+  const clock = fakeClock();
+  const sdk = makeSdk();
+  const logs = [];
+  const runtime = Runtime.createRuntime({
+    chains: chain(
+      [node("ev", "event", { event: "timer", interval: 50 }), node("tick", "log", { message: "tick" })],
+      [edge("ev", "out", "tick")],
+    ),
+    sdk,
+    log: (message) => logs.push(message),
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    setInterval: clock.setInterval,
+    clearInterval: clock.clearInterval,
+    now: clock.now,
+  });
+  runtime.start();
+  clock.advance(50);
+  equal(logs.filter((message) => message.includes("tick")).length, 1, "one tick");
+  runtime.setPageVisible(false);
+  clock.advance(200);
+  equal(logs.filter((message) => message.includes("tick")).length, 1, "paused while hidden");
+  assert(sdk.calls.releaseAll >= 1, "held input released while hidden");
+  runtime.setPageVisible(true);
+  clock.advance(50);
+  equal(logs.filter((message) => message.includes("tick")).length, 2, "resumed");
+  runtime.stop();
 });
 
 Deno.test("chain runtime stops a runaway loop at the step limit", async () => {

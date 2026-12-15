@@ -9,7 +9,7 @@
   "use strict";
 
   var boot = window.__EASY_W2IN_PREVIEW__ || {};
-  var config = boot.config || {};
+  var config = boot.config || boot;
   var nonce = config.nonce || boot.nonce || "";
 
   function post(payload) {

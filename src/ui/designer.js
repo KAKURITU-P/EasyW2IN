@@ -220,6 +220,8 @@ export function mount(container, ctx) {
       ),
       labeled(t("common.name"), textInput(node.name, (value) => updateNode("Rename node", (target) => { target.name = value; }))),
     );
+    if (node.type === "progress") inspector.append(el("p", { class: "warning-note", text: t("designer.progressLimited") }));
+    if (node.type === "joystick") inspector.append(el("p", { class: "warning-note", text: t("designer.joystickExperimental") }));
 
     const actions = el("div", { class: "row-actions" },
       button(t("designer.duplicateNode"), duplicateSelected, "secondary"),

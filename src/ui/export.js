@@ -1,6 +1,6 @@
 import { permissionReason, t } from "../lib/i18n.js";
 import { inferPermissions } from "../core/chain-model.js";
-import { dataUrlFor, generateExportFiles } from "../core/codegen.js";
+import { collectReferencedAssetFiles, dataUrlFor, generateExportFiles } from "../core/codegen.js";
 import { sha256Hex } from "../core/crypto.js";
 import { newId } from "../core/ids.js";
 import { validateProject } from "../core/project.js";
@@ -509,6 +509,7 @@ export function mount(container, ctx) {
       bindingsSource: sources.bindings,
       assets: ctx.assets,
     });
+    for (const [path, data] of collectReferencedAssetFiles(project, ctx.assets)) files.set(path, data);
     let iconPath = null;
     const iconId = project.export.iconAssetId;
     if (iconId) {
@@ -516,7 +517,6 @@ export function mount(container, ctx) {
       const meta = project.assets[iconId];
       if (!asset || !meta) throw new Error("icon asset is missing");
       iconPath = meta.path || assetPath(meta);
-      files.set(iconPath, asset.data);
     }
     return { files, iconPath };
   }

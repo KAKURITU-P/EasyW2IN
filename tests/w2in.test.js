@@ -96,7 +96,10 @@ Deno.test("W2IN rejects unsafe ZIP paths", async () => {
   ]);
   const inspection = await inspectPackage(payload);
   equal(inspection.ok, false, "unsafe path rejected");
-  assert(inspection.checks.some((check) => check.id === "zip.path" && check.status === "fail"), "zip.path");
+  assert(
+    inspection.checks.some((check) => check.id === "zip.read" && check.status === "fail" && check.message.includes("unsafe ZIP path")),
+    "ZIP reader rejects the unsafe path",
+  );
 });
 
 Deno.test("W2IN rejects an invalid package id", async () => {

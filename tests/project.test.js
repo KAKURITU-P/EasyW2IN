@@ -2,11 +2,15 @@ import {
   createDefaultProject,
   exportProjectFile,
   importProjectFile,
+  remapProjectIds,
   validateProject,
 } from "../src/core/project.js";
 import { assetPath, encoder } from "../src/core/util.js";
 import { sha256Hex } from "../src/core/crypto.js";
 import { writeZip } from "../src/core/zip.js";
+import { createNode } from "../src/core/layout.js";
+import { insertChild } from "../src/core/tree.js";
+import { createChainNode } from "../src/core/chain-model.js";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message || "assertion failed");
@@ -54,4 +58,63 @@ Deno.test("project validation reports broken chain connections", () => {
   project.chains.connections = [{ id: "e1", from: { node: "c1", port: "out" }, to: { node: "missing", port: "in" } }];
   const result = validateProject(project);
   assert(result.errors.length > 0, "expected errors");
+});
+
+Deno.test("remapping an imported project gives fresh project and asset IDs", async () => {
+  const project = createDefaultProject("Remap");
+  const data = encoder.encode("image bytes");
+  const meta = { id: "asset_old", name: "pic.png", mime: "image/png", size: data.length, sha256: await sha256Hex(data) };
+  meta.path = assetPath(meta);
+  project.assets[meta.id] = meta;
+  project.export.iconAssetId = meta.id;
+  const image = createNode("image", "Picture");
+  image.props.assetId = meta.id;
+  insertChild(project.designer.root, image);
+  const assets = new Map([[meta.id, { meta, data }]]);
+
+  const remapped = remapProjectIds(project, assets);
+  assert(remapped.project.id !== project.id, "project id changed");
+  const newAssetId = Object.keys(remapped.project.assets)[0];
+  assert(newAssetId !== meta.id, "asset id changed");
+  equal(remapped.project.export.iconAssetId, newAssetId, "icon reference remapped");
+  equal(remapped.project.designer.root.children[0].props.assetId, newAssetId, "image reference remapped");
+  equal(remapped.project.assets[newAssetId].path, assetPath(remapped.project.assets[newAssetId]), "canonical path");
+});
+
+Deno.test("strict validation rejects bad types, node params and asset references", async () => {
+  const base = createDefaultProject("Strict");
+  equal(validateProject(base, { strict: true }).errors.length, 0, "default project is valid");
+
+  const badViewport = createDefaultProject("Viewport");
+  badViewport.designer.viewport.width = "wide";
+  assert(validateProject(badViewport, { strict: true }).errors.some((message) => message.includes("viewport width")), "viewport width");
+
+  const unknown = createDefaultProject("Unknown");
+  unknown.designer.root.children.push({ id: "n_unknown", type: "hologram", name: "H", props: {}, style: {} });
+  assert(validateProject(unknown, { strict: true }).errors.some((message) => message.includes("unknown designer node type")), "strict unknown type");
+  assert(validateProject(unknown).warnings.some((message) => message.includes("unknown designer node type")), "lenient warning");
+
+  const badChain = createDefaultProject("Chain");
+  const node = createChainNode("key.down", 0, 0);
+  node.params.code = "NOT_A_KEY";
+  node.params.hold = "forever";
+  badChain.chains.nodes = [node];
+  const chainErrors = validateProject(badChain, { strict: true }).errors.join("; ");
+  assert(chainErrors.includes("unknown key"), "key code");
+  assert(chainErrors.includes("hold mode"), "hold mode");
+
+  const badImage = createDefaultProject("Image");
+  const image = createNode("image", "Image");
+  image.props.assetId = "asset_missing";
+  insertChild(badImage.designer.root, image);
+  assert(validateProject(badImage, { strict: true }).errors.some((message) => message.includes("image asset does not exist")), "asset reference");
+
+  const badPermission = createDefaultProject("Permission");
+  badPermission.export.permissions.required = [{ id: "not.a.permission", reason: "" }];
+  assert(validateProject(badPermission, { strict: true }).errors.some((message) => message.includes("unknown permission")), "permission");
+
+  const invalidZip = writeZip([{ name: "project.json", data: encoder.encode(JSON.stringify(badViewport)) }]);
+  let message = "";
+  try { await importProjectFile(invalidZip); } catch (error) { message = error.message; }
+  assert(message.includes("viewport width"), "import rejects invalid viewport");
 });

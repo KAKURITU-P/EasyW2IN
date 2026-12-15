@@ -27,7 +27,7 @@ function assetResolverFor(mode, assets = new Map()) {
     if (mode === "preview" || mode === "designer") {
       return asset.data ? dataUrlFor(asset.meta?.mime || "application/octet-stream", asset.data) : "";
     }
-    return asset.path || assetPath(asset);
+    return asset.meta?.path || assetPath(asset.meta || asset);
   };
 }
 
@@ -68,6 +68,14 @@ function styleCss() {
 
 function appJs(project, { mode, nonce }) {
   const chains = jsonForScript(project.chains);
+  const usedEvents = {};
+  for (const node of project.chains?.nodes || []) {
+    if (node.type !== "event" || !node.params?.event) continue;
+    const source = node.params.sourceId || "*";
+    if (!usedEvents[source]) usedEvents[source] = [];
+    if (!usedEvents[source].includes(node.params.event)) usedEvents[source].push(node.params.event);
+  }
+  const usedEventsJson = jsonForScript(usedEvents);
   const debug = mode === "preview"
     ? `  window.__easyw2inDebug = {
     report: function (payload) {
@@ -97,17 +105,19 @@ function appJs(project, { mode, nonce }) {
 ${debug}
 
   var CHAINS = ${chains};
+  var USED_EVENTS = ${usedEventsJson};
 
 ${logBridge}
 
   var runtime = EasyW2INRuntime.createRuntime({
     chains: CHAINS,
     sdk: window.W2IN,
+    pageVisible: !document.hidden,
     log: logLine,
     debug: ${mode === "preview" ? "window.__easyw2inDebug || null" : "null"},
   });
 
-  EasyW2INBindings.bind(document.getElementById("ew-root"), runtime);
+  EasyW2INBindings.bind(document.getElementById("ew-root"), runtime, { usedEvents: USED_EVENTS });
 
   var sdk = window.W2IN;
   var started = false;
@@ -126,6 +136,7 @@ ${logBridge}
     if (typeof sdk.on === "function") {
       sdk.on("released", function () { runtime.onExternalRelease(); });
       sdk.on("transport", function (event) {
+        if (event.state !== "connected") runtime.onExternalRelease();
         runtime.dispatch("session", { state: event.state, detail: event.detail || "" });
       });
       sdk.on("viewport", function (viewport) {
@@ -135,6 +146,7 @@ ${logBridge}
         });
       });
       sdk.on("permissions", function (event) {
+        runtime.onPermissionsChanged(event);
         runtime.dispatch("session", {
           state: "permissions",
           detail: (event.permissions || []).join(","),
@@ -146,7 +158,7 @@ ${logBridge}
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) runtime.releaseAll();
+    runtime.setPageVisible(!document.hidden);
   });
   window.addEventListener("pagehide", function () { runtime.stop(); });
 })();
@@ -166,6 +178,26 @@ export function generateExportFiles(project, { runtimeSource, bindingsSource, as
   files.set("content/component-bindings.js", encoder.encode(bindingsSource));
   files.set("content/app.js", encoder.encode(appJs(project, { mode: "export" })));
   return files;
+}
+
+/** Icon and Image-component assets referenced by the project, keyed by package path. */
+export function collectReferencedAssetFiles(project, assets = new Map()) {
+  const out = new Map();
+  const add = (assetId) => {
+    if (!assetId) return;
+    const asset = assets.get(assetId);
+    if (!asset?.data) return;
+    const path = asset.meta?.path || assetPath(asset.meta || { id: assetId, name: "asset.bin" });
+    out.set(path, asset.data);
+  };
+  add(project.export?.iconAssetId);
+  const walk = (node) => {
+    if (!node) return;
+    if (node.type === "image") add(node.props?.assetId);
+    (node.children || []).forEach(walk);
+  };
+  walk(project.designer?.root);
+  return out;
 }
 
 export function generatePreviewHtml(

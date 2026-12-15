@@ -16,6 +16,8 @@ import {
   valueRef,
 } from "../core/chain-model.js";
 import { collectComponentOptions } from "../core/layout.js";
+import { componentSupportsEvent, eventsForComponent } from "../core/component-events.js";
+import { findNode } from "../core/tree.js";
 import { newId } from "../core/ids.js";
 import { clamp } from "../core/util.js";
 import {
@@ -304,6 +306,12 @@ export function mount(container, ctx) {
       }
       inspector.append(labeled(fieldLabel(field), fieldEditor(field, node)));
     }
+    if (node.type === "event" && node.params?.sourceId) {
+      const sourceNode = findNode(project.designer.root, node.params.sourceId);
+      if (sourceNode && !componentSupportsEvent(sourceNode.type, node.params.event)) {
+        inspector.append(el("p", { class: "warning-note", text: t("chains.eventUnsupported") }));
+      }
+    }
     renderSummary();
   }
 
@@ -358,6 +366,7 @@ export function mount(container, ctx) {
       ms: "chains.ms",
       name: "chains.varName",
       value: "chains.value",
+      hold: "chains.hold",
       left: "chains.left",
       op: "chains.operator",
       right: "chains.right",
@@ -375,12 +384,20 @@ export function mount(container, ctx) {
       if (target) target.params[field.key] = next;
     });
     switch (field.type) {
-      case "event":
+      case "event": {
+        const sourceNode = node.params?.sourceId ? findNode(project.designer.root, node.params.sourceId) : null;
+        const supported = sourceNode ? eventsForComponent(sourceNode.type) : Object.keys(EVENT_TYPES);
+        const ids = [...supported];
+        if (value && !ids.includes(value)) ids.unshift(value);
         return selectInput(
-          Object.entries(EVENT_TYPES).map(([id, event]) => ({ value: id, label: event[getLanguage()] || event.en })),
+          ids.map((id) => ({
+            value: id,
+            label: `${EVENT_TYPES[id]?.[getLanguage()] || EVENT_TYPES[id]?.en || id}${supported.includes(id) ? "" : " ⚠"}`,
+          })),
           value,
           set,
         );
+      }
       case "component": {
         const options = [{ value: "", label: t("chains.allSources") }, ...collectComponentOptions(project.designer.root).map((item) => ({ value: item.id, label: `${item.name} (${item.type})` }))];
         return selectInput(options, value || "", set);
@@ -392,9 +409,15 @@ export function mount(container, ctx) {
       case "number":
         return numberInput(value, set, { min: 0, max: 3600000 });
       case "value":
-        return valueEditor(value || valueRef(), set);
+        return valueEditor(value || valueRef(), set, { asText: field.key === "text" });
       case "select":
-        return selectInput(field.options || [], value, set);
+        return selectInput(
+          (field.options || []).map((item) => (typeof item === "string"
+            ? item
+            : { value: item.value, label: item.labelKey ? t(item.labelKey) : item.label })),
+          value,
+          set,
+        );
       case "boolean":
         return el("input", { type: "checkbox", checked: !!value, onchange: (event) => set(event.target.checked) });
       case "variableName":
@@ -409,7 +432,8 @@ export function mount(container, ctx) {
     }
   }
 
-  function valueEditor(ref, set) {
+  function valueEditor(inputRef, set, { asText = false } = {}) {
+    const ref = typeof inputRef === "object" && inputRef !== null ? inputRef : { mode: "literal", value: inputRef };
     const mode = ref.mode || "literal";
     const wrap = el("div", { class: "value-editor" });
     wrap.append(
@@ -423,14 +447,14 @@ export function mount(container, ctx) {
         (nextMode) => {
           if (nextMode === "event") set(valueRef("event", ref.path || EVENT_PAYLOAD_FIELDS[0]));
           else if (nextMode === "variable") set(valueRef("variable", ref.name || "var1"));
-          else set(valueRef("literal", typeof ref.value === "number" ? ref.value : 0));
+          else set(valueRef("literal", typeof ref.value === "number" ? ref.value : ""));
         },
       ),
     );
     if (mode === "literal") {
       wrap.append(textInput(String(ref.value ?? ""), (text) => {
         const number = Number(text);
-        set(valueRef("literal", text.trim() !== "" && Number.isFinite(number) ? number : text));
+        set(valueRef("literal", !asText && text.trim() !== "" && Number.isFinite(number) ? number : text));
       }));
     } else if (mode === "event") {
       wrap.append(selectInput(EVENT_PAYLOAD_FIELDS, ref.path || EVENT_PAYLOAD_FIELDS[0], (path) => set(valueRef("event", path))));

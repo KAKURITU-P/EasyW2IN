@@ -47,6 +47,7 @@
 - Node type・イベント type・チェーンノード type は既知の列挙から選ぶ。未知の type は実行しない。
 - 生成コードのテンプレートに利用者文字列をコードとして挿入しない。JSON は `<script type="application/json">` にエスケープして埋め込むか、安全なシリアライズを使う。
 - `eval`, `new Function`, `setTimeout(string)`, `javascript:` URL を使わない。
+- `index.html` は CSP を宣言する（`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `base-uri 'none'` など）。Preview の生成コードは `src/ui/preview-host.html` の別ドキュメント内で実行し、エディター本体の `script-src` を継承させない。
 
 ### 4.2 ローカル保存
 
@@ -65,14 +66,14 @@
 
 ## 5. Preview の隔離
 
-- `iframe sandbox="allow-scripts"`。`allow-same-origin` を付けない（付けると sandbox が実質無効になる）。
-- `srcdoc` に生成 HTML を入れ、模擬 SDK を inline 注入する。
-- CSP: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'`。
-- 親は `event.source === iframe.contentWindow` と、Preview ごとのランダム nonce を検証する。
-- iframe へ渡すのは、模擬 SDK の設定（権限、capability、viewport、エラー注入）と操作イベントだけ。プロジェクト全体、鍵、IndexedDB ハンドル、親 DOM は渡さない。
-- iframe からのメッセージは表示用ログと状態報告として扱い、信頼しない（文字列として表示）。
+- 外側の iframe は `sandbox="allow-scripts"` で `src/ui/preview-host.html` を読み込む。`allow-same-origin` を付けない（付けると sandbox が実質無効になる）。
+- `preview-host.html` が内側の `sandbox="allow-scripts"` iframe を作り、生成 HTML を `srcdoc` として実行する。外側と内側の両方が編集環境から隔離される。
+- エディター本体の CSP は `script-src 'self'` を維持し、`preview-host.html` 側の CSP だけで Preview の inline script を許可する。エディターの CSP を弱めない。
+- 親は `event.source === 外側 iframe の contentWindow` と、Preview ごとのランダム nonce を検証する。`preview-host` は内側から届いた `__easyw2inPreview` メッセージだけを転送する。
+- 外側 iframe へ渡すのは、模擬 SDK の設定（権限、capability、viewport、エラー注入）と操作イベントだけ。プロジェクト全体、鍵、IndexedDB ハンドル、親 DOM は渡さない。
+- 内側からのメッセージは表示用ログと状態報告として扱い、信頼しない（文字列として表示）。
 - Preview の模擬 SDK は本物の W2IN SDK ではない。権限や transport の挙動は近似である。
-- iframe の終了時は `src` を空にして破棄する。
+- iframe の終了時は `src` を空にして破棄し、window の message リスナーを解除する。
 
 ## 6. 生成パッケージ
 
@@ -100,6 +101,29 @@
 ### 7.1 残るリスク
 
 ブラウザ拡張、XSS、マルウェア、共用端末は鍵を読める可能性がある。EasyW2IN は OS のキーストアやハードウェア鍵を利用しない。重要な鍵は暗号化バックアップを別媒体に保管し、必要ならブラウザの分離プロファイルで作業することを推奨する。
+
+### 7.2 配信オリジンと鍵の分離（GitHub Pages）
+
+GitHub Pages のプロジェクトページは `https://<owner>.github.io` という**同一オリジン**で配信される。EasyW2IN を `https://kakuritu-p.github.io/EasyW2IN/` に置くと、同じ owner の他の Pages プロジェクトと IndexedDB・localStorage・Service Worker 登録を共有する。他のプロジェクトの XSS は EasyW2IN の署名鍵を読める。
+
+比較した対策:
+
+| 対策 | 効果 | 制約 |
+| --- | --- | --- |
+| 専用オリジン（カスタムドメイン、またはプロジェクト別サブドメイン） | 強い分離。他プロジェクトの XSS が鍵ストアへ届かない | ドメイン・DNS・配信設定が必要 |
+| 保存鍵のパスフレーズ暗号化 | 保存時の漏洩リスクを下げる | 署名時に解除が必要。解除中はメモリ上に存在。パスワード回復性の設計が必要 |
+| 非抽出 `CryptoKey` | 鍵素材を JS に渡さない | Ed25519 の WebCrypto 対応が環境依存で、同梱の noble 実装と両立しない |
+| エディターの CSP・依存削減 | XSS の面を減らす | 同一オリジンの他プロジェクトは防げない |
+| 専用ブラウザプロファイル／端末で署名 | 運用上の緩和 | 利用者の手順に依存 |
+
+方針:
+
+- 現行の鍵は破棄・再生成しない。
+- GitHub Pages を有効にする前に、専用オリジンを第一候補として代表者に判断を仰ぐ。
+- EasyW2IN 自身の CSP は `index.html` に設定する。
+- Preview は別ドキュメント（`preview-host.html`）で実行し、エディターの CSP を弱めない。
+- 署名は「この manifest がこの鍵の持ち主に作られた」ことの自己整合性を示すだけで、発行者や安全性を保証しない。
+
 
 ## 8. サプライチェーン
 

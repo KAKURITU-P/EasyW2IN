@@ -47,3 +47,52 @@ Deno.test("ZIP reader enforces entry limits", async () => {
   try { await readZip(payload, { maxEntryBytes: 2 }); } catch { failed = true; }
   equal(failed, true, "entry limit");
 });
+
+Deno.test("ZIP reader accepts a standard DEFLATE archive", async () => {
+  const bytes = await Deno.readFile(new URL("./fixtures/deflate-valid.zip", import.meta.url));
+  const entries = await readZip(bytes);
+  equal(entries.length, 1, "one entry");
+  equal(entries[0].name, "hello.txt", "name");
+  equal(decoder.decode(entries[0].data), "hello deflate", "deflated content");
+});
+
+Deno.test("ZIP reader stops a lying DEFLATE entry while it expands", async () => {
+  const bytes = await Deno.readFile(new URL("./fixtures/deflate-size-lie.zip", import.meta.url));
+  let message = "";
+  try {
+    await readZip(bytes, { maxEntryBytes: 1000 });
+  } catch (error) {
+    message = error.message;
+  }
+  if (!message.includes("decompressed ZIP entry exceeds")) {
+    throw new Error(`expected the streaming size guard to stop the entry, got: ${message || "no error"}`);
+  }
+});
+
+Deno.test("ZIP reader rejects unsafe paths and oversized archives", async () => {
+  const unsafe = writeZip([{ name: "../escape.txt", data: encoder.encode("x") }]);
+  let pathError = "";
+  try { await readZip(unsafe); } catch (error) { pathError = error.message; }
+  if (!pathError.includes("unsafe ZIP path")) throw new Error(`expected unsafe path rejection, got: ${pathError || "no error"}`);
+
+  const payload = writeZip([{ name: "a.txt", data: encoder.encode("a") }]);
+  let sizeError = "";
+  try { await readZip(payload, { maxArchiveBytes: payload.length - 1 }); } catch (error) { sizeError = error.message; }
+  if (!sizeError.includes("too large")) throw new Error(`expected archive size rejection, got: ${sizeError || "no error"}`);
+});
+
+Deno.test("ZIP reader rejects header mismatches and trailing data", async () => {
+  const payload = writeZip([{ name: "a.txt", data: encoder.encode("a") }]);
+  const tampered = payload.slice();
+  tampered[30] = "b".charCodeAt(0); // local name now differs from the central name
+  let nameError = "";
+  try { await readZip(tampered); } catch (error) { nameError = error.message; }
+  if (!nameError.includes("name mismatch")) throw new Error(`expected name mismatch, got: ${nameError || "no error"}`);
+
+  const withTrailing = new Uint8Array(payload.length + 3);
+  withTrailing.set(payload, 0);
+  withTrailing.set([1, 2, 3], payload.length);
+  let trailingError = "";
+  try { await readZip(withTrailing); } catch (error) { trailingError = error.message; }
+  if (!trailingError.includes("trailing data")) throw new Error(`expected trailing-data rejection, got: ${trailingError || "no error"}`);
+});

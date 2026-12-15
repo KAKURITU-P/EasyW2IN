@@ -47,8 +47,12 @@
     var variables = new Map();
     var keyOwners = new Map();
     var buttonOwners = new Map();
+    var holdOrder = [];
     var runs = new Map();
-    var sessionTimers = new Set();
+    var sessionTimers = new Map();
+    var timerTicks = Object.create(null);
+    var timersPaused = false;
+    var pageVisible = options.pageVisible !== false;
     var started = false;
     var stopped = false;
     var runCounter = 0;
@@ -127,7 +131,8 @@
     }
 
     function evalValue(ref, run) {
-      if (!ref || typeof ref !== "object") return null;
+      if (ref === null || ref === undefined) return null;
+      if (typeof ref !== "object") return ref;
       if (ref.mode === "literal") return ref.value === undefined ? null : ref.value;
       if (ref.mode === "event") return run.payload && ref.path in run.payload ? run.payload[ref.path] : null;
       if (ref.mode === "variable") return variables.has(ref.name) ? variables.get(ref.name) : null;
@@ -155,81 +160,95 @@
       }
     }
 
-    function pressKey(run, code) {
+    function ledgerFor(type) {
+      return type === "key" ? keyOwners : buttonOwners;
+    }
+
+    function ownerIdFor(run, holdMode) {
+      if (holdMode === "run") return "run:" + run.id;
+      if (holdMode === "source") {
+        var sourceId = run.payload && run.payload.sourceId ? String(run.payload.sourceId) : "unknown";
+        var direction = run.payload && run.payload.direction ? ":" + String(run.payload.direction) : "";
+        return "source:" + sourceId + direction;
+      }
+      return "session";
+    }
+
+    function acquire(owner, type, code) {
       code = String(code);
-      var owners = keyOwners.get(code);
+      var ledger = ledgerFor(type);
+      var owners = ledger.get(code);
       if (!owners) {
         owners = new Set();
-        keyOwners.set(code, owners);
+        ledger.set(code, owners);
       }
-      if (owners.has(run.id)) return;
+      if (owners.has(owner)) return true;
       if (owners.size === 0) {
-        var ack = sdkCall("key.down " + code, function () { return sdk.key.down(code); });
+        var ack = type === "key"
+          ? sdkCall("key.down " + code, function () { return sdk.key.down(code); })
+          : sdkCall("pointer.button " + code + " down", function () { return sdk.pointer.button(code, true); });
         if (!ack || ack.ok === false) {
-          if (owners.size === 0) keyOwners.delete(code);
-          return;
+          if (owners.size === 0) ledger.delete(code);
+          return false;
         }
       }
-      owners.add(run.id);
-      run.heldKeys.push(code);
+      owners.add(owner);
+      holdOrder.push({ type: type, code: code, owner: owner });
       reportHeld();
+      return true;
     }
 
-    function releaseKey(run, code) {
+    function release(owner, type, code) {
       code = String(code);
-      var owners = keyOwners.get(code);
-      if (!owners || !owners.has(run.id)) return;
-      owners.delete(run.id);
-      var index = run.heldKeys.lastIndexOf(code);
-      if (index >= 0) run.heldKeys.splice(index, 1);
-      if (owners.size === 0) {
-        keyOwners.delete(code);
-        sdkCall("key.up " + code, function () { return sdk.key.up(code); });
-      }
-      reportHeld();
-    }
-
-    function pressButton(run, button) {
-      button = String(button);
-      var owners = buttonOwners.get(button);
-      if (!owners) {
-        owners = new Set();
-        buttonOwners.set(button, owners);
-      }
-      if (owners.has(run.id)) return;
-      if (owners.size === 0) {
-        var ack = sdkCall("pointer.button " + button + " down", function () {
-          return sdk.pointer.button(button, true);
-        });
-        if (!ack || ack.ok === false) {
-          if (owners.size === 0) buttonOwners.delete(button);
-          return;
+      var ledger = ledgerFor(type);
+      var owners = ledger.get(code);
+      if (!owners || !owners.has(owner)) return false;
+      owners.delete(owner);
+      for (var i = holdOrder.length - 1; i >= 0; i--) {
+        var entry = holdOrder[i];
+        if (entry.type === type && entry.code === code && entry.owner === owner) {
+          holdOrder.splice(i, 1);
+          break;
         }
       }
-      owners.add(run.id);
-      run.heldButtons.push(button);
+      if (owners.size === 0) {
+        ledger.delete(code);
+        if (type === "key") sdkCall("key.up " + code, function () { return sdk.key.up(code); });
+        else sdkCall("pointer.button " + code + " up", function () { return sdk.pointer.button(code, false); });
+      }
+      reportHeld();
+      return true;
+    }
+
+    function releaseAllOwners(type, code) {
+      code = String(code);
+      var ledger = ledgerFor(type);
+      var owners = ledger.get(code);
+      if (!owners || owners.size === 0) return;
+      ledger.delete(code);
+      for (var i = holdOrder.length - 1; i >= 0; i--) {
+        if (holdOrder[i].type === type && holdOrder[i].code === code) holdOrder.splice(i, 1);
+      }
+      if (type === "key") sdkCall("key.up " + code, function () { return sdk.key.up(code); });
+      else sdkCall("pointer.button " + code + " up", function () { return sdk.pointer.button(code, false); });
       reportHeld();
     }
 
-    function releaseButton(run, button) {
-      button = String(button);
-      var owners = buttonOwners.get(button);
-      if (!owners || !owners.has(run.id)) return;
-      owners.delete(run.id);
-      var index = run.heldButtons.lastIndexOf(button);
-      if (index >= 0) run.heldButtons.splice(index, 1);
-      if (owners.size === 0) {
-        buttonOwners.delete(button);
-        sdkCall("pointer.button " + button + " up", function () {
-          return sdk.pointer.button(button, false);
-        });
+    function releaseOwnerPrefix(prefix) {
+      var snapshot = holdOrder.slice();
+      for (var i = snapshot.length - 1; i >= 0; i--) {
+        var entry = snapshot[i];
+        if (entry.owner.indexOf(prefix) === 0) release(entry.owner, entry.type, entry.code);
       }
-      reportHeld();
     }
 
     function releaseRunInput(run) {
-      while (run.heldKeys.length > 0) releaseKey(run, run.heldKeys[run.heldKeys.length - 1]);
-      while (run.heldButtons.length > 0) releaseButton(run, run.heldButtons[run.heldButtons.length - 1]);
+      releaseOwnerPrefix("run:" + run.id);
+    }
+
+    function releaseSource(sourceId, suffix) {
+      var source = String(sourceId || "unknown");
+      releaseOwnerPrefix("source:" + source + (suffix ? ":" + suffix : ""));
     }
 
     function clearRunTimers(run) {
@@ -271,22 +290,33 @@
         case "group.start":
           return { next: follow(node.id, "out") };
 
-        case "key.down":
-          pressKey(run, node.params.code);
+        case "key.down": {
+          var downHold = node.params.hold === "run" || node.params.hold === "source" ? node.params.hold : "session";
+          acquire(ownerIdFor(run, downHold), "key", node.params.code);
           return { next: follow(node.id, "out") };
+        }
         case "key.up":
-          releaseKey(run, node.params.code);
+          releaseAllOwners("key", node.params.code);
           return { next: follow(node.id, "out") };
-        case "key.tap":
-          sdkCall("key.tap " + node.params.code, function () { return sdk.key.tap(node.params.code); });
+        case "key.tap": {
+          var tapCode = String(node.params.code);
+          var tapOwners = keyOwners.get(tapCode);
+          if (tapOwners && tapOwners.size > 0) {
+            log("key.tap " + tapCode + " skipped: key is already held", "warn");
+            return { next: follow(node.id, "out") };
+          }
+          sdkCall("key.tap " + tapCode, function () { return sdk.key.tap(tapCode); });
           return { next: follow(node.id, "out") };
+        }
         case "key.releaseAll":
           releaseAll();
           return { next: follow(node.id, "out") };
 
-        case "text.send":
-          sdkCall("text", function () { return sdk.text(String(node.params.text || "")); });
+        case "text.send": {
+          var textValue = evalValue(node.params.text, run);
+          sdkCall("text", function () { return sdk.text(String(textValue === null || textValue === undefined ? "" : textValue)); });
           return { next: follow(node.id, "out") };
+        }
 
         case "pointer.move": {
           var dx = clamp(toNumber(evalValue(node.params.dx, run)), -2048, 2048);
@@ -294,10 +324,16 @@
           sdkCall("pointer.move", function () { return sdk.pointer.move(dx, dy); });
           return { next: follow(node.id, "out") };
         }
-        case "pointer.button":
-          if (node.params.down) pressButton(run, node.params.button);
-          else releaseButton(run, node.params.button);
+        case "pointer.button": {
+          var buttonCode = String(node.params.button);
+          if (node.params.down) {
+            var buttonHold = node.params.hold === "run" || node.params.hold === "source" ? node.params.hold : "session";
+            acquire(ownerIdFor(run, buttonHold), "button", buttonCode);
+          } else {
+            releaseAllOwners("button", buttonCode);
+          }
           return { next: follow(node.id, "out") };
+        }
         case "pointer.click":
           sdkCall("pointer.click", function () { return sdk.pointer.click(node.params.button); });
           return { next: follow(node.id, "out") };
@@ -447,8 +483,6 @@
         cancelled: false,
         done: false,
         timers: new Set(),
-        heldKeys: [],
-        heldButtons: [],
         steps: 0,
       };
       runs.set(run.id, run);
@@ -465,6 +499,7 @@
       for (var i = 0; i < eventNodes.length; i++) {
         var node = eventNodes[i];
         if (!node.params || node.params.event !== eventType) continue;
+        if (eventType === "timer" && payload.timerNodeId !== node.id) continue;
         if (node.params.sourceId && node.params.sourceId !== sourceId) continue;
         if (runs.size >= MAX_ACTIVE_RUNS) {
           log("event dropped: run limit (" + MAX_ACTIVE_RUNS + ")", "warn");
@@ -480,10 +515,7 @@
     function releaseAll() {
       keyOwners.clear();
       buttonOwners.clear();
-      runs.forEach(function (run) {
-        run.heldKeys.length = 0;
-        run.heldButtons.length = 0;
-      });
+      holdOrder.length = 0;
       sdkCall("input.releaseAll", function () {
         if (sdk.releaseAll) return sdk.releaseAll();
         return null;
@@ -494,26 +526,58 @@
     function onExternalRelease() {
       keyOwners.clear();
       buttonOwners.clear();
-      runs.forEach(function (run) {
-        run.heldKeys.length = 0;
-        run.heldButtons.length = 0;
-      });
+      holdOrder.length = 0;
       reportHeld();
+    }
+
+    function onPermissionsChanged(event) {
+      var revoked = event && Array.isArray(event.revoked) ? event.revoked : [];
+      if (!revoked.length) return;
+      log("permissions revoked: " + revoked.join(", ") + "; releasing held input", "warn");
+      releaseAll();
+    }
+
+    function startTimers() {
+      if (timersPaused) return;
+      eventNodes.forEach(function (node) {
+        if (!node.params || node.params.event !== "timer") return;
+        if (sessionTimers.has(node.id)) return;
+        var ms = clamp(node.params.interval, 50, MAX_TIMER);
+        var state = { id: 0, interval: ms, tick: timerTicks[node.id] || 0 };
+        state.id = setIntervalFn(function () {
+          state.tick += 1;
+          timerTicks[node.id] = state.tick;
+          dispatch("timer", { tick: state.tick, timerNodeId: node.id });
+        }, ms);
+        sessionTimers.set(node.id, state);
+      });
+    }
+
+    function stopTimers() {
+      sessionTimers.forEach(function (state) { clearIntervalFn(state.id); });
+      sessionTimers.clear();
+    }
+
+    function setPageVisible(visible) {
+      pageVisible = !!visible;
+      if (!started || stopped) return;
+      if (pageVisible) {
+        timersPaused = false;
+        startTimers();
+        log("page visible: timers resumed", "info");
+      } else {
+        timersPaused = true;
+        stopTimers();
+        releaseAll();
+        log("page hidden: timers paused and input released", "info");
+      }
     }
 
     function start() {
       if (started || stopped) return;
       started = true;
-      eventNodes.forEach(function (node) {
-        if (!node.params || node.params.event !== "timer") return;
-        var ms = clamp(node.params.interval, 50, MAX_TIMER);
-        var tick = 0;
-        var id = setIntervalFn(function () {
-          tick += 1;
-          dispatch("timer", { tick: tick });
-        }, ms);
-        sessionTimers.add(id);
-      });
+      timersPaused = !pageVisible;
+      startTimers();
       dispatch("start", { timestamp: now() });
     }
 
@@ -525,12 +589,15 @@
       if (stopped) return;
       dispatch("stop", { timestamp: now() });
       stopped = true;
-      sessionTimers.forEach(function (id) { clearIntervalFn(id); });
-      sessionTimers.clear();
+      stopTimers();
       cancelAll("session-stop");
-      keyOwners.clear();
-      buttonOwners.clear();
-      reportHeld();
+      releaseAll();
+    }
+
+    function ownerSnapshot(ledger) {
+      var out = {};
+      ledger.forEach(function (owners, code) { out[code] = Array.from(owners); });
+      return out;
     }
 
     function getState() {
@@ -539,9 +606,14 @@
       return {
         started: started,
         stopped: stopped,
+        pageVisible: pageVisible,
+        timersPaused: timersPaused,
+        timerCount: sessionTimers.size,
         variables: values,
         heldKeys: Array.from(keyOwners.keys()),
         heldButtons: Array.from(buttonOwners.keys()),
+        keyOwners: ownerSnapshot(keyOwners),
+        buttonOwners: ownerSnapshot(buttonOwners),
         activeRuns: runs.size,
       };
     }
@@ -552,6 +624,8 @@
       variables.clear();
       keyOwners.clear();
       buttonOwners.clear();
+      holdOrder.length = 0;
+      sessionTimers.clear();
     }
 
     return {
@@ -561,6 +635,9 @@
       dispatch: dispatch,
       releaseAll: releaseAll,
       onExternalRelease: onExternalRelease,
+      onPermissionsChanged: onPermissionsChanged,
+      setPageVisible: setPageVisible,
+      releaseSource: releaseSource,
       cancelAll: cancelAll,
       getState: getState,
       dispose: dispose,
