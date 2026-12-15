@@ -59,6 +59,27 @@ function parseView() {
   return VIEWS[raw] ? raw : "projects";
 }
 
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem("easyw2in.theme"); } catch { /* ignore */ }
+  const prefersLight = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches;
+  const theme = saved === "light" || saved === "dark" ? saved : prefersLight ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  return theme;
+}
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
+function toggleTheme() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("easyw2in.theme", next); } catch { /* ignore */ }
+  renderShell();
+  renderView();
+}
+
 function navigate(view) {
   const target = PROJECT_VIEWS.has(view) && !state.project ? "projects" : view;
   if (parseView() === target) renderView();
@@ -81,8 +102,8 @@ function renderHeader() {
     }
   }
   if (projectLabel) {
-    projectLabel.textContent = state.project ? state.project.name : t("app.title");
-    projectLabel.onclick = () => navigate("projects");
+    projectLabel.textContent = state.project ? state.project.name : "";
+    projectLabel.hidden = !state.project;
   }
   if (undoButton) {
     undoButton.disabled = !state.store?.canUndo();
@@ -105,9 +126,17 @@ function renderShell() {
   undoButton = el("button", { type: "button", class: "icon-button", title: t("common.undo"), onclick: () => state.store?.undo() }, "↶");
   redoButton = el("button", { type: "button", class: "icon-button", title: t("common.redo"), onclick: () => state.store?.redo() }, "↷");
   saveLabel = el("span", { class: "save-state", text: t("common.saved") });
-  projectLabel = el("button", { type: "button", class: "project-label", text: state.project?.name || t("app.title") });
+  projectLabel = el("span", { class: "project-label" });
   toastBox = el("div", { class: "toasts" });
   main = el("main", { class: "app-main" });
+
+  const themeButton = el("button", {
+    type: "button",
+    class: "icon-button",
+    title: t("common.theme"),
+    "aria-label": t("common.theme"),
+    onclick: toggleTheme,
+  }, currentTheme() === "dark" ? "☀" : "☾");
 
   const languageSelect = el("select", {
     class: "language-select",
@@ -126,11 +155,10 @@ function renderShell() {
     el("header", { class: "app-header" },
       el("div", { class: "brand-block" },
         el("div", { class: "brand", text: t("app.title") }),
-        el("div", { class: "tagline", text: t("app.tagline") }),
       ),
       projectLabel,
       navBox,
-      el("div", { class: "header-actions" }, undoButton, redoButton, saveLabel, languageSelect),
+      el("div", { class: "header-actions" }, undoButton, redoButton, saveLabel, themeButton, languageSelect),
     ),
     main,
     toastBox,
@@ -347,6 +375,7 @@ function installShortcuts() {
 
 async function boot() {
   initLanguage();
+  initTheme();
   try {
     await openDatabase();
   } catch (error) {

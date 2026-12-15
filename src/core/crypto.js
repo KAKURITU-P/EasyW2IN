@@ -14,14 +14,6 @@ export function bytesToHex(bytes) {
   return out;
 }
 
-export function hexToBytes(hex) {
-  const value = String(hex).trim();
-  if (value.length % 2 !== 0 || /[^0-9a-fA-F]/.test(value)) throw new Error("invalid hex");
-  const out = new Uint8Array(value.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
 export async function sha256Hex(data) {
   return bytesToHex(await sha256(data));
 }
@@ -79,11 +71,4 @@ export async function decryptWithPassword(ciphertext, password, salt, iv, iterat
   return new Uint8Array(
     await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext),
   );
-}
-
-export function constantTimeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
 }

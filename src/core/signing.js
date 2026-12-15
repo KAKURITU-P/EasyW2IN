@@ -10,7 +10,6 @@ import { getPublicKeyAsync, signAsync, utils } from "../lib/ed25519.js";
 import {
   base64Decode,
   base64Encode,
-  bytesToHex,
   decryptWithPassword,
   encryptWithPassword,
   sha256Hex,
@@ -179,12 +178,4 @@ export async function restoreEncryptedBackup(text, password) {
 export function fingerprintDisplay(fingerprint) {
   if (!fingerprint) return "";
   return String(fingerprint).toUpperCase().match(/.{1,4}/g)?.join(" ") || String(fingerprint);
-}
-
-export function seedToBase64(seed) {
-  return base64Encode(seed);
-}
-
-export function fingerprintHex(publicKey) {
-  return bytesToHex(publicKey);
 }

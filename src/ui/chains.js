@@ -1,4 +1,4 @@
-import { getLanguage, t } from "../lib/i18n.js";
+import { getLanguage, permissionReason, t } from "../lib/i18n.js";
 import {
   EVENT_PAYLOAD_FIELDS,
   EVENT_TYPES,
@@ -83,6 +83,7 @@ export function mount(container, ctx) {
   const inspector = el("div", { class: "panel-scroll inspector" });
   const canvasHost = el("div", { class: "chain-canvas-host" });
   const zoomLabel = el("span", { class: "muted small", text: "100%" });
+  const countLabel = el("span", { class: "muted small" });
   const svg = svgEl("svg", { class: "chain-svg" });
 
   const unsubscribe = store.subscribe((_, reason) => {
@@ -101,7 +102,7 @@ export function mount(container, ctx) {
         ),
         el("div", { class: "canvas-column" },
           el("div", { class: "canvas-toolbar" },
-            el("span", { class: "muted small", text: t("chains.connectHint") }),
+            countLabel,
             el("span", { class: "spacer" }),
             zoomLabel,
           ),
@@ -187,7 +188,7 @@ export function mount(container, ctx) {
 
     const defs = svgEl("defs", {},
       svgEl("pattern", { id: "chain-grid", width: 24, height: 24, patternUnits: "userSpaceOnUse" },
-        svgEl("path", { d: "M 24 0 L 0 0 0 24", fill: "none", stroke: "#1e293b", "stroke-width": 1 }),
+        svgEl("path", { class: "chain-grid-line", d: "M 24 0 L 0 0 0 24", fill: "none" }),
       ),
     );
     svg.append(defs);
@@ -223,7 +224,11 @@ export function mount(container, ctx) {
     }
 
     svg.append(world);
+    if (project.chains.nodes.length === 0) {
+      svg.append(svgEl("text", { class: "chain-empty", x: width / 2, y: height / 2, "text-anchor": "middle" }, t("chains.paletteHint")));
+    }
     zoomLabel.textContent = `${Math.round(view.scale * 100)}%`;
+    countLabel.textContent = t("chains.nodeCount", { nodes: project.chains.nodes.length, edges: project.chains.connections.length });
   }
 
   function renderNode(node) {
@@ -234,8 +239,11 @@ export function mount(container, ctx) {
       "data-node-id": node.id,
       transform: `translate(${node.x},${node.y})`,
     });
-    group.append(svgEl("rect", { class: "node-box", width: NODE_WIDTH, height, rx: 10 }));
-    group.append(svgEl("rect", { class: "node-header", width: NODE_WIDTH, height: HEADER_H, rx: 10 }));
+    group.append(svgEl("rect", { class: "node-box", width: NODE_WIDTH, height, rx: 6 }));
+    group.append(svgEl("path", {
+      class: "node-header",
+      d: `M 0 6 Q 0 0 6 0 H ${NODE_WIDTH - 6} Q ${NODE_WIDTH} 0 ${NODE_WIDTH} 6 V ${HEADER_H} H 0 Z`,
+    }));
     group.append(svgEl("text", { class: "node-title", x: 12, y: 23 }, nodeTitle(node, getLanguage())));
     const subtitle = nodeSubtitle(node);
     if (subtitle) group.append(svgEl("text", { class: "node-subtitle", x: 12, y: 35 }, subtitle));
@@ -306,7 +314,7 @@ export function mount(container, ctx) {
       el("h3", { text: t("chains.permissions") }),
       permissions.length
         ? el("ul", { class: "permission-list" }, ...permissions.map((permission) =>
-            el("li", {}, el("code", { text: permission.id }), el("span", { class: "muted", text: ` ${permission.reason}` })),
+            el("li", {}, el("code", { text: permission.id }), el("span", { class: "muted", text: ` ${permissionReason(permission.id, permission.reason)}` })),
           ))
         : el("p", { class: "muted small", text: t("chains.noPermissions") }),
       el("h3", { text: t("chains.validate") }),

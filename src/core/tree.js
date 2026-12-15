@@ -21,12 +21,6 @@ export function findParent(root, id) {
   return found;
 }
 
-export function flatten(root) {
-  const out = [];
-  walk(root, (node) => out.push(node));
-  return out;
-}
-
 export function removeNode(root, id) {
   if (root.id === id) return null;
   const parent = findParent(root, id);
@@ -50,14 +44,4 @@ export function duplicateNode(node) {
   };
   reid(copy);
   return copy;
-}
-
-export function isDescendant(root, ancestorId, candidateId) {
-  const ancestor = findNode(root, ancestorId);
-  if (!ancestor) return false;
-  let found = false;
-  walk(ancestor, (node) => {
-    if (node.id === candidateId) found = true;
-  });
-  return found;
 }

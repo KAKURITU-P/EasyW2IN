@@ -1,4 +1,4 @@
-import { t } from "../lib/i18n.js";
+import { permissionReason, t } from "../lib/i18n.js";
 import { inferPermissions } from "../core/chain-model.js";
 import { dataUrlFor, generateExportFiles } from "../core/codegen.js";
 import { sha256Hex } from "../core/crypto.js";
@@ -95,7 +95,7 @@ export function mount(container, ctx) {
       next.export.permissions = next.export.permissions || { required: [], optional: [] };
       next.export.permissions.required = next.export.permissions.required || [];
       for (const permission of missing) {
-        next.export.permissions.required.push({ id: permission.id, reason: permission.reason });
+        next.export.permissions.required.push({ id: permission.id, reason: permissionReason(permission.id, permission.reason) });
       }
     });
   }
@@ -232,14 +232,14 @@ export function mount(container, ctx) {
                 if (!missing.length) return;
                 store.update("Add inferred permissions", (next) => {
                   next.export.permissions.required = next.export.permissions.required || [];
-                  for (const permission of missing) next.export.permissions.required.push({ id: permission.id, reason: permission.reason });
+                  for (const permission of missing) next.export.permissions.required.push({ id: permission.id, reason: permissionReason(permission.id, permission.reason) });
                 });
               }, "secondary small-button")
             : null,
         ),
         inferred.length
           ? el("ul", { class: "permission-list" }, ...inferred.map((permission) =>
-              el("li", {}, el("code", { text: permission.id }), el("span", { class: "muted", text: ` ${permission.reason}` }), present.has(permission.id) ? el("span", { class: "badge", text: "✓" }) : null),
+              el("li", {}, el("code", { text: permission.id }), el("span", { class: "muted", text: ` ${permissionReason(permission.id, permission.reason)}` }), present.has(permission.id) ? el("span", { class: "badge", text: "✓" }) : null),
             ))
           : el("p", { class: "muted small", text: t("chains.noPermissions") }),
       ),
@@ -303,7 +303,7 @@ export function mount(container, ctx) {
           ? el("code", { class: "fingerprint", text: fingerprintDisplay(signing.keyFingerprint) })
           : el("span", { class: "muted", text: t("common.none") }),
       ),
-      key ? el("span", { class: "badge ok", text: signing.keyId || key.keyId }) : null,
+      key ? el("code", { class: "key-id", text: signing.keyId || key.keyId }) : null,
     );
 
     const actions = el("div", { class: "row-actions wrap" });

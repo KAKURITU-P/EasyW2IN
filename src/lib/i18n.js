@@ -261,6 +261,17 @@ const DICT = {
     "toast.error": "操作に失敗しました: {message}",
     "toast.selectNode": "先に要素を選択してください。",
     "toast.containerOnly": "追加先はコンテナを選択してください。",
+    "permission.reason.input.keyboard": "キーボードのキー押下・解放を送信します。",
+    "permission.reason.input.pointer": "ポインタ移動とボタン操作を行います。",
+    "permission.reason.input.scroll": "ホイール／スクロールを送信します。",
+    "permission.reason.input.text": "Unicode テキストを送信します。",
+    "designer.appearance": "外観",
+    "common.theme": "テーマ",
+    "common.light": "ライト",
+    "common.dark": "ダーク",
+    "preview.revokeAll": "権限をすべて解除",
+    "chains.nodeCount": "ノード {nodes} · 接続 {edges}",
+    "chains.paletteHint": "パレットからノードを追加してください。",
   },
   en: {
     "app.title": "EasyW2IN",
@@ -524,6 +535,17 @@ const DICT = {
     "toast.error": "The operation failed: {message}",
     "toast.selectNode": "Select an element first.",
     "toast.containerOnly": "Choose a container as the insertion target.",
+    "permission.reason.input.keyboard": "Send keyboard key press and release events.",
+    "permission.reason.input.pointer": "Move the pointer and press pointer buttons.",
+    "permission.reason.input.scroll": "Send wheel/scroll events.",
+    "permission.reason.input.text": "Send Unicode text input.",
+    "designer.appearance": "Appearance",
+    "common.theme": "Theme",
+    "common.light": "Light",
+    "common.dark": "Dark",
+    "preview.revokeAll": "Revoke all permissions",
+    "chains.nodeCount": "Nodes {nodes} · Connections {edges}",
+    "chains.paletteHint": "Add a node from the palette.",
   },
 };
 
@@ -558,11 +580,9 @@ export function t(key, params = {}) {
   return String(template).replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match));
 }
 
-export function typeLabel(type) {
-  return t(`type.${type}`);
+/** Localized explanation for a W2IN permission, falling back to package text. */
+export function permissionReason(id, fallback = "") {
+  const key = `permission.reason.${id}`;
+  const value = DICT[current]?.[key] ?? DICT.ja[key];
+  return value || fallback;
 }
-
-export const LANGUAGES = [
-  { id: "ja", label: "日本語" },
-  { id: "en", label: "English" },
-];

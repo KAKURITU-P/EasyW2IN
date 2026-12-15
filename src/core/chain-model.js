@@ -1,5 +1,4 @@
 import { newId } from "./ids.js";
-import { clamp } from "./util.js";
 
 export const EVENT_TYPES = {
   press: { ja: "押下", en: "Press", payload: ["sourceId", "direction", "x", "y"] },
@@ -416,10 +415,4 @@ export function chainToMermaid(chains) {
     lines.push(`  ${edge.from.node} -->${label} ${edge.to.node}`);
   }
   return lines.join("\n");
-}
-
-export function clampRepeatCount(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return 0;
-  return Math.trunc(clamp(number, 0, 1000));
 }

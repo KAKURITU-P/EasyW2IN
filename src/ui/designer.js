@@ -206,7 +206,6 @@ export function mount(container, ctx) {
     toolbar.replaceChildren(
       el("span", { class: "muted small", text: `${logicalWidth}×${logicalHeight} · ${Math.round(scale * 100)}%` }),
       el("span", { class: "spacer" }),
-      el("span", { class: "muted small", text: t("designer.freeHint") }),
     );
   }
 
@@ -245,7 +244,7 @@ export function mount(container, ctx) {
     sizeSection.append(dimensionEditor("width", node.style.width), dimensionEditor("height", node.style.height));
     inspector.append(sizeSection);
 
-    const styleSection = el("section", { class: "inspector-section" }, el("h3", { text: t("designer.inspector") }));
+    const styleSection = el("section", { class: "inspector-section" }, el("h3", { text: t("designer.appearance") }));
     styleSection.append(
       el("div", { class: "field-row" },
         labeled(t("designer.padding"), numberInput(node.style.padding, (value) => updateNode("Padding", (target) => { target.style.padding = value; }), { min: 0, max: 200 })),

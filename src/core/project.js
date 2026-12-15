@@ -151,11 +151,6 @@ export function validateProject(project) {
 export function projectJson(project) {
   return encoder.encode(`${JSON.stringify(project, null, 2)}\n`);
 }
-
-/**
- * @param {object} project
- * @param {Map<string,{meta:object,data:Uint8Array}>} assets
- */
 export function exportProjectFile(project, assets = new Map()) {
   const entries = [{ name: "project.json", data: projectJson(project) }];
   const readme = encoder.encode(
@@ -218,11 +213,4 @@ export async function importProjectFile(bytes) {
   const validation = validateProject(project);
   if (validation.errors.length) throw new Error(`invalid project: ${validation.errors.join("; ")}`);
   return { project, assets, warnings: [...warnings, ...validation.warnings] };
-}
-
-export function projectSizeSummary(project, assets = new Map()) {
-  let assetBytes = 0;
-  for (const asset of assets.values()) assetBytes += asset.data?.length || 0;
-  const projectBytes = encoder.encode(JSON.stringify(project)).length;
-  return { projectBytes, assetCount: assets.size, assetBytes };
 }

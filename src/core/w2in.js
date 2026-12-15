@@ -402,9 +402,3 @@ export async function inspectPackage(bytes) {
     signature,
   };
 }
-
-export function packageSummary(inspection) {
-  if (!inspection?.manifest) return "";
-  const manifest = inspection.manifest;
-  return `${manifest.id} ${manifest.version} (${manifest.name})`;
-}

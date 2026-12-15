@@ -44,6 +44,7 @@ export function mount(container, ctx) {
   const logEntries = [];
   let errorCount = 0;
   let frame = null;
+  let frameLoaded = false;
   let pendingConfig = null;
   let held = { keys: [], buttons: [] };
   let variables = {};
@@ -101,6 +102,10 @@ export function mount(container, ctx) {
   function postConfig() {
     if (!frame?.contentWindow) return;
     const message = { __easyw2inHost: true, nonce, type: "config", config: config() };
+    if (!frameLoaded) {
+      pendingConfig = message;
+      return;
+    }
     try {
       frame.contentWindow.postMessage(message, "*");
     } catch {
@@ -136,14 +141,13 @@ export function mount(container, ctx) {
       title: "EasyW2IN Preview",
       srcdoc: html,
     });
+    frameLoaded = false;
     frame.addEventListener("load", () => {
+      frameLoaded = true;
       if (pendingConfig) {
         try { frame.contentWindow.postMessage(pendingConfig, "*"); } catch { /* ignore */ }
         pendingConfig = null;
       }
-      postConfig();
-      setTimeout(postConfig, 50);
-      setTimeout(postConfig, 250);
     });
     frameWrap.append(frame);
     fitFrame();
@@ -201,9 +205,19 @@ export function mount(container, ctx) {
           data.ack?.ok === false,
         );
         break;
-      case "sdk-event":
-        addLog("event", `${data.event}${data.payload ? ` ${summarize(data.payload)}` : ""}`);
+      case "sdk-event": {
+        const eventName = data.event;
+        const payload = data.payload || {};
+        let detail = summarize(payload);
+        if (eventName === "ready" || eventName === "session") detail = "session ready";
+        else if (eventName === "viewport") detail = `${payload.widthCss}×${payload.heightCss}`;
+        else if (eventName === "permissions") detail = (payload.permissions || []).join(", ") || "none";
+        else if (eventName === "capabilities") detail = `${(payload || []).length} capabilities`;
+        else if (eventName === "transport") detail = payload.state || "";
+        else if (eventName === "config") detail = payload.theme || "";
+        addLog("event", `${eventName}${detail ? ` ${detail}` : ""}`);
         break;
+      }
       case "held":
         held = { keys: data.keys || [], buttons: data.buttons || [] };
         renderHeld();
@@ -312,7 +326,7 @@ export function mount(container, ctx) {
               renderControls();
               postConfig();
             },
-          }, t("preview.injectError")),
+          }, t("preview.revokeAll")),
           el("button", {
             type: "button",
             class: "secondary small-button",
@@ -325,8 +339,10 @@ export function mount(container, ctx) {
         ),
       ),
       el("section", { class: "inspector-section" },
-        el("h3", { text: t("preview.capabilities") }),
-        capabilityList,
+        el("details", { class: "disclosure" },
+          el("summary", {}, t("preview.capabilities")),
+          capabilityList,
+        ),
       ),
       el("section", { class: "inspector-section" },
         el("h3", { text: t("preview.transport") }),

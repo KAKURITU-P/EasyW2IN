@@ -11,10 +11,6 @@ export function jsonForScript(value) {
     .replaceAll("\u2029", "\\u2029");
 }
 
-export function assetPackagePath(asset) {
-  return assetPath(asset);
-}
-
 export function dataUrlFor(mime, bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -31,7 +27,7 @@ function assetResolverFor(mode, assets = new Map()) {
     if (mode === "preview" || mode === "designer") {
       return asset.data ? dataUrlFor(asset.meta?.mime || "application/octet-stream", asset.data) : "";
     }
-    return asset.path || assetPackagePath(asset);
+    return asset.path || assetPath(asset);
   };
 }
 

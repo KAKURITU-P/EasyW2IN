@@ -60,6 +60,19 @@ docs/                 設計・検証記録
 tests/                Deno テスト
 ```
 
+## ドキュメント
+
+- [基本設計](docs/01-basic-design.md)
+- [技術選定](docs/02-technology-selection.md)
+- [プロジェクト形式](docs/03-project-format.md)
+- [Chains 実行モデル](docs/04-chain-execution-model.md)
+- [セキュリティ設計](docs/05-security-design.md)
+- [ロードマップ](docs/06-roadmap.md)
+- [検証記録](docs/07-verification.md)
+- [未決定事項・制限事項](docs/08-open-questions.md)
+- [UI/UX 品質監査](docs/09-ui-audit.md)
+- [W2IN 参照記録](docs/w2in-reference.md)
+
 ## セキュリティ
 
 - 秘密鍵はブラウザ内で生成し、外部へ送信しません。プロジェクトや `.w2in` には同梱しません。
