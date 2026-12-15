@@ -15,7 +15,7 @@ import { readZip, writeZip } from "./zip.js";
 import { assetPath, decoder, encoder, isPlainObject, isSafeRelativePath, sanitizeFilename } from "./util.js";
 
 export const PROJECT_FORMAT = "easyw2in-project";
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 export const PROJECT_EXTENSION = "ew2in";
 
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -73,6 +73,7 @@ export function normalizeProject(raw) {
   if (raw.formatVersion > PROJECT_VERSION) {
     throw new Error(`This project was written by a newer EasyW2IN (format ${raw.formatVersion}).`);
   }
+  const sourceVersion = raw.formatVersion;
   const project = structuredClone(raw);
   project.format = PROJECT_FORMAT;
   project.formatVersion = PROJECT_VERSION;
@@ -92,6 +93,15 @@ export function normalizeProject(raw) {
   project.chains.nodes = project.chains.nodes ?? [];
   project.chains.connections = project.chains.connections ?? [];
   if (Array.isArray(project.chains.nodes)) {
+    if (sourceVersion < 2) {
+      // Version 1 key.up / pointer-button-up released every owner of the key.
+      // Keep that behavior for existing projects; new nodes default to "self".
+      for (const node of project.chains.nodes) {
+        if (!isPlainObject(node) || !isPlainObject(node.params)) continue;
+        if (node.type === "key.up" && node.params.scope === undefined) node.params.scope = "key";
+        if (node.type === "pointer.button" && node.params.down === false && node.params.scope === undefined) node.params.scope = "key";
+      }
+    }
     for (const node of project.chains.nodes) {
       if (!isPlainObject(node) || typeof node.type !== "string") continue;
       node.params = isPlainObject(node.params) ? node.params : {};
@@ -278,6 +288,7 @@ function validateChainParams(node, errors) {
     case "event":
       if (!EVENT_TYPES[params.event]) errors.push(`${node.id}: unknown event ${params.event}`);
       if (params.sourceId !== undefined && typeof params.sourceId !== "string") errors.push(`${node.id}: invalid event source`);
+      if (params.direction !== undefined && !["", "up", "down", "left", "right"].includes(params.direction)) errors.push(`${node.id}: invalid event direction`);
       if (params.event === "timer" && !inRange(params.interval, 50, 3600000)) errors.push(`${node.id}: timer interval must be 50..3600000`);
       break;
     case "key.down":
@@ -287,6 +298,7 @@ function validateChainParams(node, errors) {
       else if (typeof params.code === "string" && !KEY_NAMES.includes(params.code)) errors.push(`${node.id}: unknown key ${params.code}`);
       else if (typeof params.code === "number" && !inRange(params.code, 0, 127)) errors.push(`${node.id}: key code must be 0..127`);
       if (node.type === "key.down" && !["session", "source", "run"].includes(params.hold)) errors.push(`${node.id}: invalid hold mode`);
+      if (node.type === "key.up" && !["self", "key"].includes(params.scope)) errors.push(`${node.id}: invalid release scope`);
       break;
     case "text.send":
       valueKeys.push("text");
@@ -298,6 +310,7 @@ function validateChainParams(node, errors) {
       if (!["left", "right"].includes(params.button)) errors.push(`${node.id}: invalid pointer button`);
       if (typeof params.down !== "boolean") errors.push(`${node.id}: pointer down must be boolean`);
       if (params.down && !["session", "source", "run"].includes(params.hold)) errors.push(`${node.id}: invalid hold mode`);
+      if (!params.down && !["self", "key"].includes(params.scope)) errors.push(`${node.id}: invalid release scope`);
       break;
     case "pointer.click":
       if (!["left", "right"].includes(params.button)) errors.push(`${node.id}: invalid pointer button`);

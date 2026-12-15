@@ -2,6 +2,7 @@ import {
   createDefaultProject,
   exportProjectFile,
   importProjectFile,
+  normalizeProject,
   remapProjectIds,
   validateProject,
 } from "../src/core/project.js";
@@ -117,4 +118,25 @@ Deno.test("strict validation rejects bad types, node params and asset references
   let message = "";
   try { await importProjectFile(invalidZip); } catch (error) { message = error.message; }
   assert(message.includes("viewport width"), "import rejects invalid viewport");
+});
+
+Deno.test("format 1 projects keep the old all-owner release; new nodes default to self", () => {
+  const legacy = createDefaultProject("Legacy");
+  legacy.formatVersion = 1;
+  const up = createChainNode("key.up", 0, 0);
+  delete up.params.scope;
+  const bup = createChainNode("pointer.button", 0, 0);
+  bup.params.down = false;
+  delete bup.params.scope;
+  legacy.chains.nodes = [up, bup];
+  const migrated = normalizeProject(legacy);
+  equal(migrated.chains.nodes[0].params.scope, "key", "legacy key.up keeps all-owner release");
+  equal(migrated.chains.nodes[1].params.scope, "key", "legacy button up keeps all-owner release");
+  equal(migrated.formatVersion, 2, "project is upgraded");
+
+  const current = createDefaultProject("Current");
+  const fresh = createChainNode("key.up", 0, 0);
+  delete fresh.params.scope;
+  current.chains.nodes = [fresh];
+  equal(normalizeProject(current).chains.nodes[0].params.scope, "self", "new key.up defaults to self");
 });

@@ -8,8 +8,11 @@ export const EVENT_TYPES = {
   longPress: { ja: "長押し", en: "Long press", payload: ["sourceId", "x", "y"] },
   doubleTap: { ja: "ダブルタップ", en: "Double tap", payload: ["sourceId", "x", "y"] },
   flick: { ja: "フリック", en: "Flick", payload: ["sourceId", "dx", "dy", "direction"] },
+  dragStart: { ja: "ドラッグ開始", en: "Drag start", payload: ["sourceId", "x", "y"] },
   drag: { ja: "ドラッグ", en: "Drag", payload: ["sourceId", "dx", "dy"] },
+  dragEnd: { ja: "ドラッグ終了", en: "Drag end", payload: ["sourceId", "dx", "dy"] },
   change: { ja: "値の変更", en: "Value change", payload: ["sourceId", "value"] },
+  submit: { ja: "送信", en: "Submit", payload: ["sourceId", "value"] },
   timer: { ja: "タイマー", en: "Timer", payload: ["tick"] },
   start: { ja: "起動", en: "Start", payload: ["timestamp"] },
   stop: { ja: "終了", en: "Stop", payload: ["timestamp"] },
@@ -82,6 +85,13 @@ export const NODE_DEFS = {
     fields: [
       { key: "event", type: "event", default: "tap" },
       { key: "sourceId", type: "component", default: "", optional: true },
+      { key: "direction", type: "select", default: "", optional: true, showIfPayload: "direction", options: [
+        { value: "", labelKey: "chains.direction.any" },
+        { value: "up", labelKey: "chains.direction.up" },
+        { value: "down", labelKey: "chains.direction.down" },
+        { value: "left", labelKey: "chains.direction.left" },
+        { value: "right", labelKey: "chains.direction.right" },
+      ] },
       { key: "interval", type: "number", default: 1000, showIf: { field: "event", equals: "timer" } },
     ],
   },
@@ -95,10 +105,10 @@ export const NODE_DEFS = {
       {
         key: "hold",
         type: "select",
-        default: "session",
+        default: "source",
         options: [
-          { value: "session", labelKey: "chains.hold.session" },
           { value: "source", labelKey: "chains.hold.source" },
+          { value: "session", labelKey: "chains.hold.session" },
           { value: "run", labelKey: "chains.hold.run" },
         ],
       },
@@ -109,7 +119,13 @@ export const NODE_DEFS = {
     title: { ja: "キー解放", en: "Key up" },
     inputs: ["in"],
     outputs: ["out"],
-    fields: [{ key: "code", type: "key", default: "A" }],
+    fields: [
+      { key: "code", type: "key", default: "A" },
+      { key: "scope", type: "select", default: "self", options: [
+        { value: "self", labelKey: "chains.scope.self" },
+        { value: "key", labelKey: "chains.scope.key" },
+      ] },
+    ],
   },
   "key.tap": {
     category: "action",
@@ -120,7 +136,7 @@ export const NODE_DEFS = {
   },
   "key.releaseAll": {
     category: "action",
-    title: { ja: "全キー解放", en: "Release all" },
+    title: { ja: "全入力を解放", en: "Release all input" },
     inputs: ["in"],
     outputs: ["out"],
     fields: [],
@@ -153,12 +169,22 @@ export const NODE_DEFS = {
       {
         key: "hold",
         type: "select",
-        default: "session",
+        default: "source",
         showIf: { field: "down", equals: true },
         options: [
-          { value: "session", labelKey: "chains.hold.session" },
           { value: "source", labelKey: "chains.hold.source" },
+          { value: "session", labelKey: "chains.hold.session" },
           { value: "run", labelKey: "chains.hold.run" },
+        ],
+      },
+      {
+        key: "scope",
+        type: "select",
+        default: "self",
+        showIf: { field: "down", equals: false },
+        options: [
+          { value: "self", labelKey: "chains.scope.self" },
+          { value: "key", labelKey: "chains.scope.button" },
         ],
       },
     ],
@@ -356,6 +382,9 @@ export function validateChainGraph(chains, designerRoot = null) {
   for (const node of nodes) {
     if (node.type === "event") {
       if (!EVENT_TYPES[node.params?.event]) errors.push(`unknown event: ${node.params?.event}`);
+      if (node.params?.direction && !eventSupportsDirection(node.params.event)) {
+        warnings.push(`event ${node.params.event} has no direction; the direction filter never matches`);
+      }
       if (node.params?.sourceId) {
         if (designerRoot) {
           const sourceType = componentTypes.get(node.params.sourceId);
@@ -449,4 +478,118 @@ export function chainToMermaid(chains) {
     lines.push(`  ${edge.from.node} -->${label} ${edge.to.node}`);
   }
   return lines.join("\n");
+}
+
+export function eventSupportsDirection(eventType) {
+  return (EVENT_TYPES[eventType]?.payload || []).includes("direction");
+}
+
+export const CHAIN_NODE_WIDTH = 200;
+export const CHAIN_PORT_TOP = 48;
+export const CHAIN_PORT_SPACING = 22;
+
+export function chainNodeHeight(node) {
+  const def = NODE_DEFS[node?.type];
+  const count = Math.max(def?.inputs.length || 0, def?.outputs.length || 0, 1);
+  return Math.max(84, CHAIN_PORT_TOP + (count - 1) * CHAIN_PORT_SPACING + 24);
+}
+
+/**
+ * Arrange a chain graph in layers: every edge points to a later column.
+ * Cycles and disconnected nodes are placed without dropping any node.
+ * Returns a Map of node id -> { x, y }; the caller applies it to the store.
+ */
+export function autoLayoutGraph(nodes, connections, { gapX = 80, gapY = 36 } = {}) {
+  const list = Array.isArray(nodes) ? nodes.filter((node) => node && typeof node.id === "string") : [];
+  const positions = new Map();
+  if (list.length === 0) return positions;
+  const ids = new Set(list.map((node) => node.id));
+  const incoming = new Map(list.map((node) => [node.id, []]));
+  const outgoing = new Map(list.map((node) => [node.id, []]));
+  for (const edge of Array.isArray(connections) ? connections : []) {
+    const from = edge?.from?.node;
+    const to = edge?.to?.node;
+    if (!ids.has(from) || !ids.has(to) || from === to) continue;
+    incoming.get(to).push(from);
+    outgoing.get(from).push(to);
+  }
+
+  const indegree = new Map(list.map((node) => [node.id, incoming.get(node.id).length]));
+  const rank = new Map(list.map((node) => [node.id, 0]));
+  const queue = list.filter((node) => indegree.get(node.id) === 0).map((node) => node.id);
+  const ordered = new Set();
+  while (queue.length) {
+    const id = queue.shift();
+    ordered.add(id);
+    for (const next of outgoing.get(id)) {
+      rank.set(next, Math.max(rank.get(next) || 0, (rank.get(id) || 0) + 1));
+      indegree.set(next, indegree.get(next) - 1);
+      if (indegree.get(next) === 0) queue.push(next);
+    }
+  }
+  // Remaining nodes are part of a cycle. Place each after its known predecessors.
+  for (const node of list) {
+    if (ordered.has(node.id)) continue;
+    const preds = incoming.get(node.id).filter((id) => ordered.has(id));
+    rank.set(node.id, preds.length ? Math.max(...preds.map((id) => (rank.get(id) || 0) + 1)) : 0);
+  }
+
+  const byRank = new Map();
+  for (const node of list) {
+    const value = rank.get(node.id) || 0;
+    if (!byRank.has(value)) byRank.set(value, []);
+    byRank.get(value).push(node);
+  }
+  const originalIndex = new Map(list.map((node, index) => [node.id, index]));
+  let x = 0;
+  const rows = [];
+  for (const value of [...byRank.keys()].sort((a, b) => a - b)) {
+    const group = byRank.get(value);
+    group.sort((a, b) => {
+      const center = (node) => {
+        const preds = incoming.get(node.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean);
+        return preds.length ? preds.reduce((sum, row) => sum + row.center, 0) / preds.length : Infinity;
+      };
+      const ca = center(a);
+      const cb = center(b);
+      if (ca !== cb) return ca === Infinity ? 1 : cb === Infinity ? -1 : ca - cb;
+      return originalIndex.get(a.id) - originalIndex.get(b.id);
+    });
+    let y = 0;
+    for (const node of group) {
+      const height = chainNodeHeight(node);
+      positions.set(node.id, { x, y });
+      rows.push({ id: node.id, center: y + height / 2 });
+      y += height + gapY;
+    }
+    x += CHAIN_NODE_WIDTH + gapX;
+  }
+  return positions;
+}
+
+/**
+ * Find a free rectangle for a new node, scanning down and then right from the
+ * desired position. Existing nodes keep their place.
+ */
+export function findFreePosition(nodes, desiredX, desiredY, width = CHAIN_NODE_WIDTH, height = 90, { gap = 20, maxTries = 240 } = {}) {
+  const list = Array.isArray(nodes) ? nodes.filter((node) => node && Number.isFinite(node.x) && Number.isFinite(node.y)) : [];
+  const overlaps = (x, y) =>
+    list.some((node) =>
+      x < node.x + CHAIN_NODE_WIDTH + gap &&
+      x + width + gap > node.x &&
+      y < node.y + chainNodeHeight(node) + gap &&
+      y + height + gap > node.y
+    );
+  const stepY = height + gap;
+  const stepX = width + gap + 20;
+  const startX = Math.round(desiredX);
+  const startY = Math.round(desiredY);
+  for (let attempt = 0; attempt < maxTries; attempt++) {
+    const column = Math.floor(attempt / 12);
+    const row = attempt % 12;
+    const x = startX + column * stepX;
+    const y = startY + row * stepY;
+    if (!overlaps(x, y)) return { x, y };
+  }
+  return { x: startX, y: startY };
 }

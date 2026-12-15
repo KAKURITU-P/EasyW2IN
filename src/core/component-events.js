@@ -8,10 +8,10 @@ export const COMPONENT_EVENTS = {
   button: ["press", "release", "tap", "longPress", "doubleTap", "cancel"],
   slider: ["change"],
   switch: ["change"],
-  "text-input": ["change"],
+  "text-input": ["change", "submit"],
   dpad: ["press", "release", "cancel"],
   joystick: ["press", "drag", "release", "flick", "cancel"],
-  touchpad: ["press", "drag", "release", "tap", "longPress", "doubleTap", "flick", "cancel"],
+  touchpad: ["press", "dragStart", "drag", "dragEnd", "release", "tap", "longPress", "doubleTap", "flick", "cancel"],
 };
 
 export function eventsForComponent(type) {

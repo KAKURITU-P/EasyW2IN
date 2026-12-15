@@ -1,7 +1,7 @@
 import { t, getLanguage } from "../lib/i18n.js";
 import {
-  COMPONENT_TYPES,
   CONTAINER_TYPES,
+  PALETTE_COMPONENT_TYPES,
   TYPE_LABELS,
   createNode,
   isContainer,
@@ -10,7 +10,9 @@ import {
 import { DESIGNER_CANVAS_CSS } from "../core/input-css.js";
 import { dataUrlFor } from "../core/codegen.js";
 import { duplicateNode, findNode, findParent, insertChild, removeNode } from "../core/tree.js";
+import { eventsForComponent } from "../core/component-events.js";
 import { clamp } from "../core/util.js";
+import { requestFocus, takeFocus } from "./navigation.js";
 import {
   button,
   colorInput,
@@ -152,7 +154,7 @@ export function mount(container, ctx) {
       palette.append(el("div", { class: "palette-section" }, el("h3", { text: title }), grid));
     };
     section(t("designer.addContainer"), CONTAINER_TYPES);
-    section(t("designer.addComponent"), COMPONENT_TYPES);
+    section(t("designer.addComponent"), PALETTE_COMPONENT_TYPES);
   }
 
   function renderTreePanel() {
@@ -230,6 +232,20 @@ export function mount(container, ctx) {
       node.id === project.designer.root.id ? null : button(t("designer.deleteNode"), deleteSelected, "danger"),
     );
     inspector.append(actions);
+
+    if (eventsForComponent(node.type).length) {
+      const eventNodes = project.chains.nodes.filter((item) => item.type === "event" && item.params?.sourceId === node.id);
+      inspector.append(
+        el("section", { class: "inspector-section" },
+          el("h3", { text: t("designer.chainUsage") }),
+          el("p", { class: "muted small", text: eventNodes.length ? t("designer.chainCount", { count: eventNodes.length }) : t("designer.chainNone") }),
+          button(t("designer.openChains"), () => {
+            requestFocus({ view: "chains", sourceId: node.id });
+            location.hash = "#/chains";
+          }, "secondary small-button"),
+        ),
+      );
+    }
 
     if (parent?.type === "free") {
       const section = el("section", { class: "inspector-section" }, el("h3", { text: t("designer.layout") }));
@@ -326,11 +342,11 @@ export function mount(container, ctx) {
         break;
       case "slider":
         fields.push(el("div", { class: "field-row" },
-          labeled("min", numberInput(node.props.min, (value) => update("Slider", (props) => { props.min = value; }))),
-          labeled("max", numberInput(node.props.max, (value) => update("Slider", (props) => { props.max = value; }))),
+          labeled(t("designer.min"), numberInput(node.props.min, (value) => update("Slider", (props) => { props.min = value; }))),
+          labeled(t("designer.max"), numberInput(node.props.max, (value) => update("Slider", (props) => { props.max = value; }))),
         ));
         fields.push(el("div", { class: "field-row" },
-          labeled("step", numberInput(node.props.step, (value) => update("Slider", (props) => { props.step = value; }), { min: 0.0001 })),
+          labeled(t("designer.step"), numberInput(node.props.step, (value) => update("Slider", (props) => { props.step = value; }), { min: 0.0001 })),
           labeled(t("common.value"), numberInput(node.props.value, (value) => update("Slider", (props) => { props.value = value; }))),
         ));
         break;
@@ -340,7 +356,7 @@ export function mount(container, ctx) {
         break;
       case "text-input":
         add(t("chains.text"), textInput(node.props.placeholder, (value) => update("Placeholder", (props) => { props.placeholder = value; })));
-        add("maxlength", numberInput(node.props.maxLength, (value) => update("Max length", (props) => { props.maxLength = value; }), { min: 1, max: 512 }));
+        add(t("designer.maxLength"), numberInput(node.props.maxLength, (value) => update("Max length", (props) => { props.maxLength = value; }), { min: 1, max: 512 }));
         break;
       case "touchpad":
         add(t("chains.text"), textInput(node.props.hint, (value) => update("Touchpad hint", (props) => { props.hint = value; })));
@@ -354,8 +370,8 @@ export function mount(container, ctx) {
       case "image": {
         const assetOptions = [{ value: "", label: t("common.none") }, ...Object.values(project.assets).map((asset) => ({ value: asset.id, label: asset.name }))];
         add(t("export.icon"), selectInput(assetOptions, node.props.assetId || "", (value) => update("Image asset", (props) => { props.assetId = value || null; })));
-        add("alt", textInput(node.props.alt, (value) => update("Image alt", (props) => { props.alt = value; })));
-        add("fit", selectInput(["contain", "cover", "fill"], node.props.fit || "contain", (value) => update("Image fit", (props) => { props.fit = value; })));
+        add(t("designer.alt"), textInput(node.props.alt, (value) => update("Image alt", (props) => { props.alt = value; })));
+        add(t("designer.fit"), selectInput(["contain", "cover", "fill"], node.props.fit || "contain", (value) => update("Image fit", (props) => { props.fit = value; })));
         break;
       }
       default:
@@ -430,7 +446,12 @@ export function mount(container, ctx) {
   const resizeObserver = new ResizeObserver(() => renderCanvas());
   resizeObserver.observe(stage);
 
+  const focus = takeFocus("designer");
+  if (focus?.componentId && findNode(project.designer.root, focus.componentId)) {
+    selectedId = focus.componentId;
+  }
   renderAll();
+  tree.querySelector(".tree-row.is-selected")?.scrollIntoView({ block: "nearest" });
   return () => {
     unsubscribe();
     resizeObserver.disconnect();

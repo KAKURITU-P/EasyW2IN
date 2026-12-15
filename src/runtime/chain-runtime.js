@@ -171,7 +171,7 @@
         var direction = run.payload && run.payload.direction ? ":" + String(run.payload.direction) : "";
         return "source:" + sourceId + direction;
       }
-      return "session";
+      return "session:" + run.id;
     }
 
     function acquire(owner, type, code) {
@@ -246,6 +246,18 @@
       releaseOwnerPrefix("run:" + run.id);
     }
 
+    function releaseOwnRunInput(run, type, code) {
+      code = String(code);
+      var ledger = ledgerFor(type);
+      var owners = ledger.get(code);
+      if (!owners) return false;
+      var released = false;
+      ["run:" + run.id, "session:" + run.id].forEach(function (owner) {
+        if (owners.has(owner)) released = release(owner, type, code) || released;
+      });
+      return released;
+    }
+
     function releaseSource(sourceId, suffix) {
       var source = String(sourceId || "unknown");
       releaseOwnerPrefix("source:" + source + (suffix ? ":" + suffix : ""));
@@ -296,7 +308,8 @@
           return { next: follow(node.id, "out") };
         }
         case "key.up":
-          releaseAllOwners("key", node.params.code);
+          if (node.params.scope === "key") releaseAllOwners("key", node.params.code);
+          else releaseOwnRunInput(run, "key", node.params.code);
           return { next: follow(node.id, "out") };
         case "key.tap": {
           var tapCode = String(node.params.code);
@@ -330,7 +343,8 @@
             var buttonHold = node.params.hold === "run" || node.params.hold === "source" ? node.params.hold : "session";
             acquire(ownerIdFor(run, buttonHold), "button", buttonCode);
           } else {
-            releaseAllOwners("button", buttonCode);
+            if (node.params.scope === "key") releaseAllOwners("button", buttonCode);
+            else releaseOwnRunInput(run, "button", buttonCode);
           }
           return { next: follow(node.id, "out") };
         }
@@ -501,6 +515,7 @@
         if (!node.params || node.params.event !== eventType) continue;
         if (eventType === "timer" && payload.timerNodeId !== node.id) continue;
         if (node.params.sourceId && node.params.sourceId !== sourceId) continue;
+        if (node.params.direction && payload.direction !== node.params.direction) continue;
         if (runs.size >= MAX_ACTIVE_RUNS) {
           log("event dropped: run limit (" + MAX_ACTIVE_RUNS + ")", "warn");
           break;

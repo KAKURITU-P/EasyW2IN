@@ -16,6 +16,13 @@ export const COMPONENT_TYPES = [
 ];
 export const NODE_TYPES = [...CONTAINER_TYPES, ...COMPONENT_TYPES];
 
+// Components offered in the palette. The others stay in COMPONENT_TYPES so
+// existing projects still load and validate, but they are not offered until
+// their behavior is complete.
+export const PALETTE_COMPONENT_TYPES = COMPONENT_TYPES.filter(
+  (type) => !["joystick", "progress", "image"].includes(type),
+);
+
 export const TYPE_LABELS = {
   vertical: { ja: "縦配置", en: "Vertical" },
   horizontal: { ja: "横配置", en: "Horizontal" },
@@ -286,30 +293,33 @@ export function renderNodeHtml(node, options = {}, parentType = null, isRoot = f
       const step = Math.max(0.0001, safeNumber(node.props?.step, 1));
       const pct = ((value - min) / (max - min)) * 100;
       return interactive
-        ? `<input type="range" class="ew2in-node ew2in-slider" ${attrs} data-component="slider" min="${min}" max="${max}" step="${step}" value="${value}">`
+        ? `<input type="range" class="ew2in-node ew2in-slider" ${attrs} data-component="slider" aria-label="${escapeAttr(node.name || "Slider")}" min="${min}" max="${max}" step="${step}" value="${value}">`
         : `<div class="ew2in-node ew2in-slider" ${attrs}><div class="ew2in-slider-track"><div class="ew2in-slider-fill" style="width:${pct}%"></div><div class="ew2in-slider-thumb" style="left:${pct}%"></div></div></div>`;
     }
     case "switch": {
       const checked = !!node.props?.checked;
       const labelText = escapeHtml(node.props?.label ?? "");
       return `<label class="ew2in-node ew2in-switch" ${attrs} data-component="switch">
-        <input type="checkbox" ${checked ? "checked" : ""} ${interactive ? "" : "tabindex=\"-1\""}>
+        <input type="checkbox" aria-label="${escapeAttr(node.props?.label ?? node.name ?? "Switch")}" ${checked ? "checked" : ""} ${interactive ? "" : "tabindex=\"-1\""}>
         <span class="ew2in-switch-track"><span class="ew2in-switch-thumb"></span></span>
         <span class="ew2in-switch-label">${labelText}</span>
       </label>`;
     }
     case "text-input":
       return interactive
-        ? `<input type="text" class="ew2in-node ew2in-text" ${attrs} data-component="text-input" placeholder="${escapeAttr(
+        ? `<input type="text" class="ew2in-node ew2in-text" ${attrs} data-component="text-input" aria-label="${escapeAttr(node.name || "Text input")}" placeholder="${escapeAttr(
             node.props?.placeholder ?? "",
           )}" maxlength="${clamp(safeNumber(node.props?.maxLength, 64, 1, 512), 1, 512)}" autocomplete="off" autocapitalize="off" spellcheck="false">`
         : `<div class="ew2in-node ew2in-text" ${attrs}>${escapeHtml(
             node.props?.placeholder ?? "",
           )}</div>`;
     case "dpad": {
+      const names = { up: "Up", down: "Down", left: "Left", right: "Right" };
       const key = (dir, glyph) =>
-        `<div class="ew2in-dpad-key" data-dir="${dir}">${glyph}</div>`;
-      return `<div class="ew2in-node ew2in-dpad" ${attrs} ${interactive ? 'data-component="dpad"' : ""}>
+        interactive
+          ? `<div class="ew2in-dpad-key" data-dir="${dir}" role="button" tabindex="0" aria-label="${names[dir]}">${glyph}</div>`
+          : `<div class="ew2in-dpad-key" data-dir="${dir}">${glyph}</div>`;
+      return `<div class="ew2in-node ew2in-dpad" ${attrs} ${interactive ? 'data-component="dpad" role="group" aria-label="Directional pad"' : ""}>
         <div class="ew2in-dpad-grid">
           ${key("up", "▲")}
           ${key("left", "◀")}
@@ -324,7 +334,7 @@ export function renderNodeHtml(node, options = {}, parentType = null, isRoot = f
         <div class="ew2in-joystick-base"><div class="ew2in-joystick-knob"></div></div>
       </div>`;
     case "touchpad":
-      return `<div class="ew2in-node ew2in-touchpad" ${attrs} ${interactive ? 'data-component="touchpad"' : ""}>
+      return `<div class="ew2in-node ew2in-touchpad" ${attrs} ${interactive ? `data-component="touchpad" role="group" aria-label="${escapeAttr(node.name || "Touchpad")}"` : ""}>
         <span class="ew2in-touchpad-hint">${escapeHtml(node.props?.hint ?? "Touchpad")}</span>
       </div>`;
     case "progress":

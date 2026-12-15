@@ -1,6 +1,7 @@
 import { getLanguage, initLanguage, setLanguage, t } from "./lib/i18n.js";
 import { dbGet, dbGetAll, dbPut, dbTransaction, getSetting, openDatabase, setSetting } from "./core/db.js";
 import {
+  PROJECT_VERSION,
   createDefaultProject,
   duplicateProject,
   exportProjectFile,
@@ -348,6 +349,7 @@ async function saveProjectRecord(project, assets) {
 
 async function openProjectRecord(record) {
   const assets = await loadAssetsForProject(record.id);
+  const migrated = Number(record.formatVersion) < PROJECT_VERSION;
   const project = normalizeProject(record);
   state.project = project;
   state.assets = assets;
@@ -361,6 +363,7 @@ async function openProjectRecord(record) {
   });
   await setSetting("lastProjectId", project.id);
   renderHeader();
+  if (migrated) toast(t("toast.projectMigrated"), "info");
 }
 
 async function loadRuntimeSources() {

@@ -1,7 +1,7 @@
 # 検証記録
 
 - 日付: 2026-12-15
-- 環境: Windows / Deno（ローカル開発環境）/ OpenCode デスクトップの Chromium ブラウザ
+- 環境: Windows / Deno（ローカル開発環境）/ Chromium ブラウザ
 - 対象: EasyW2IN 初期試作（formatVersion 1）
 
 ## 1. 自動テスト
@@ -12,18 +12,19 @@
 deno task test
 ```
 
-結果: **47 tests passed / 0 failed**（`tests/`、約 3 秒）。
+結果: **53 tests passed / 0 failed**（`tests/`、約 4 秒）。
 
 | ファイル | 件数 | 内容 |
 | --- | --- | --- |
 | `tests/ed25519.test.js` | 2 | RFC 8032 テストベクター 1、改変署名の拒否 |
 | `tests/zip.test.js` | 8 | ZIP 往復、決定性、重複拒否、DEFLATE 読み込み、展開中サイズ上限、パス・アーカイブサイズ・ヘッダー整合性 |
 | `tests/w2in.test.js` | 7 | 未署名/署名パッケージ、鍵不一致の拒否、改変検出、危険パス拒否、ID/entry 検証 |
-| `tests/project.test.js` | 6 | プロジェクト ZIP 往復、資産欠落の fail-closed、壊れた接続、ID 再割当、厳密検証 |
+| `tests/project.test.js` | 7 | プロジェクト ZIP 往復、資産欠落の fail-closed、壊れた接続、ID 再割当、厳密検証、形式 1→2 移行 |
 | `tests/codegen.test.js` | 6 | エスケープ、Preview 専用フックの非混入、CSP、ダブルタップ遅延の条件、画像資産の同梱、ES2017 以降の API 不使用 |
+| `tests/chain-layout.test.js` | 3 | 階層レイアウトの非重複、循環ノードの配置、空き位置の探索 |
 | `tests/component-bindings.test.js` | 1 | ダブルタップ遅延の判定 |
 | `tests/component-events.test.js` | 1 | コンポーネント・イベント対応表と実行時 bindings の一致 |
-| `tests/chain-runtime.test.js` | 16 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
+| `tests/chain-runtime.test.js` | 18 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、`key.up` の範囲、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、方向フィルタ、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
 
 補足: ステップ上限テストは意図的に無限ループを作り、100,000 ステップで Run が停止することを確認する（約 3 秒）。
 
@@ -59,7 +60,7 @@ integrity:   OK
 
 ### 2.2 ブラウザ UI から生成したパッケージ（署名 + アイコン）
 
-OpenCode デスクトップの Chromium で EasyW2IN を操作し、Export 画面から
+Chromium で EasyW2IN を操作し、Export 画面から
 Ed25519 鍵を生成、1×1 PNG のアイコンをアップロード、`.w2in` を生成・
 ダウンロードした。そのファイルを参照ツールで検査した。
 
@@ -153,7 +154,7 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
 検証を満たした。実 Runtime および実機の確認は未実施であり、W2IN 適合性の
 保証ではない。
 
-## 6. 企画部監査への対応（2026-12-15）
+## 6. 設計レビューへの対応（2026-12-15）
 
 - **入力所有**: `session` / `source` / `run` の 3 種類の所有者を導入。press チェーンの終了で
   セッション所有のキーを解放せず、別 Run の release チェーンが解放できる。複数所有者、
@@ -171,3 +172,47 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
   修正。ジョイスティック、プログレスバー、動的ラベルは設計提案として整理した。
 - **W2IN 1.0**: `spec-v1.0` / `e1abd50` を現行参照に更新。パッケージ形式 0.1、プロトコル 1、
   WOSP は Draft。制定は完全適合や安全性の保証ではない。
+
+## 7. 制作体験の再評価（2026-12-16）
+
+### 7.1 方法
+
+- 基準: `bc7b71d` 時点で制作した VN Pad、Shortcut Pad、Touchpad（ブラウザ内に保持）。
+- 改善後: 同じ構成を通常の制作 UI から「VN Pad (改善後)」「Shortcut Pad (改善後)」「Touchpad (改善後)」として作り直した。
+- チェーンの編集はパレット、Inspector、ポート操作で行い、内部 JSON やストアを直接編集していない。
+- 部品のジェスチャーは、sandbox 化した Preview（模擬 SDK）内の DOM PointerEvent で駆動した。ツールバー、パネル開閉、Designer/Chains の相互移動、ポートのクリック接続は実際のブラウザクリックでも確認した。
+- ノード数・接続数は Chains のツールバー表示から記録した。
+
+### 7.2 比較
+
+| Input | 基準ノード/接続 | 改善後ノード/接続 | 手動のポート接続 |
+| --- | --- | --- | --- |
+| VN Pad | 26 / 16（テキスト入力の追加後） | 26 / 13 | 16 → 0 |
+| Shortcut Pad | 15 / 9 | 15 / 9 | 9 → 0 |
+| Touchpad | 16 / 8 | 16 / 8 | 8 → 0 |
+
+- 手動のポート接続は合計 33 回から 0 になった（アクション追加時の自動接続）。
+- ノード配置の手動ドラッグは、基準では重なりを避けるために必要だった。改善後は空き位置への自動配置だけで作成できた。
+- 十字キーの方向割り当て: 基準は 1 チェーン、8 ノード、7 接続、`if` 3 個。改善後は 4 チェーン、8 ノード、4 接続、`if` 0 個。ノード数は同じだが、各チェーンが「イベント（方向）」＋「キー押下」の 2 ノードになった。
+- ノード数自体は 3 作品とも増減していない。削減できたのは接続操作、レイアウト操作、条件分岐の概念的な負担。
+
+### 7.3 動作の確認（模擬 SDK）
+
+- 方向フィルタ: 十字キーの上を押すと「上」のチェーンだけが開始し、`key.down("UP")`、解放で `key.up("UP")`。
+- `key.up` の範囲: Ctrl ボタン保持中にマクロ（Ctrl down/A/C/Ctrl up）を実行しても Ctrl は保持され、ボタン解放時にだけ `key.up("CTRL")`。
+- テキスト入力: 入力中は `change` のみ（購読チェーンなし）。Enter で `submit` → `text("abc")` が 1 回。
+- タッチパッド: 移動で `dragStart` → 左ボタン down、`drag` → `pointer.move`、解放で左ボタン up。タップは左ボタン解放後に `pointer.click(left)`。長押しは左ボタンを伴わず `pointer.click(right)`。キャンセルは `pointer.button(left, false)` のみで `releaseAll` を呼ばない。
+
+### 7.4 残る問題
+
+- 方向ごとにイベントノードが必要で、ノード数は減らない。イベント種別の選択肢（ドラッグ / ドラッグ開始 / ドラッグ終了）は名前が似ている。
+- スイッチは状態を永続化せず、Chains から表示状態を変更できない。
+- 自動配置は矩形の重なりを避けるが、グラフの意味的なまとまりまでは考慮しない。
+- 実 W2IN Box での確認は未実施。模擬 SDK の結果を実 Runtime の合否として扱わない。
+
+### 7.5 未検証
+
+- 実 W2IN Box / W2IN Runtime / 実機。
+- 実 IME での変換中・確定の挙動。
+- モバイル、Firefox / Safari、画面読み上げによるアクセシビリティ監査。
+- 暗号化鍵バックアップの UI、プロジェクト読み込みの衝突操作。

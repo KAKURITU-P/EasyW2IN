@@ -116,27 +116,33 @@ step(run):
 keyOwners:    Map<code, Set<ownerId>>
 buttonOwners: Map<"left"|"right", Set<ownerId>>
 ownerId:
-  session                             明示解放まで（key.down の既定）
   source:<componentId>[:<direction>]   コンポーネントの操作期間
-  run:<runId>                         チェーン実行の期間
+  run:<runId>                          チェーン実行の期間
+  session:<runId>                      明示解放まで（Run 終了後も残る）
 ```
 
-- `key.down` は `hold` パラメーター（`session` / `source` / `run`）で所有者を選ぶ。`pointer.button` の down も同様。
+- `key.down` は `hold` パラメーター（`source` / `session` / `run`）で所有者を選ぶ。新規ノードの既定は `source`。`pointer.button` の down も同様。
 - 最初の所有者だけ `W2IN.key.down(code)`（または `pointer.button(button, true)`）を送る。同じ所有者の二重 down は無視する。
 - 最後の所有者が外れたときだけ up を送る。ack が `ok:false` なら所有者に追加しない。
-- `key.up(code)` は**明示的な全解放**であり、そのキーの全所有者を外して up を 1 回送る。別 Run の release チェーンから press チェーンの保持を解放できる。
+- `key.up(code)` の `scope`:
+  - `self`（既定）: その Run が持つ `run:<runId>` と `session:<runId>` だけを解放する。
+  - `key`: そのキーの全所有者を解放する。別チェーンから意図的に保持を解除する場合に使う。
+- `key.releaseAll`: キーとポインタボタンのすべてを解放する。セッション全体の安全停止用。
 - コンポーネントの pointerup / pointercancel は、そのコンポーネントの `source` 所有者を解放する（bindings が呼ぶ）。
-- Run の終了・キャンセル時は、その Run の `run` 所有者だけを解放する。`session` / `source` 所有者は、明示解放・操作終了・Session 終了まで残る。
+- Run の終了・キャンセル時は、その Run の `run:<runId>` 所有者だけを解放する。`session:<runId>` / `source` 所有者は、明示解放・操作終了・Session 終了まで残る。
 - `key.tap` は同じキーが保持中なら送らない（`key_already_held` をログに残す）。
 - `visibilitychange`（hidden）、transport 切断、権限剥奪、`input.released` 受信、Session 終了時は `W2IN.releaseAll()` を呼び、台帳を空にする。Runtime が既に解放した場合は台帳だけを空にして再送しない。
 - 取得順は `holdOrder` に記録する。単一キーの解放は最後の所有者が外れたときに行い、一括解放は W2IN Runtime の `releaseAll` に委ねる。
+
+イベントノードの `direction` は payload の `direction` と一致する場合だけ Run を開始する。
 
 ## 8. キャンセルとタイマー
 
 - Run キャンセル時:
   1. 保留タイマーをすべて `clearTimeout` / `clearInterval`。
-  2. その Run が所有する `run` 入力を解放する。
+  2. その Run が所有する `run:<runId>` 入力を解放する。
   3. 以降の `step` 呼び出しを無視する。
+- 操作キャンセル（pointercancel など）は bindings が `source` 所有者だけを解放する。チェーンで追加の保持を片付ける場合は `key.up` / `pointer.button(down: false)` の `self` を使う。`key.releaseAll` は緊急停止用で、通常のキャンセルには使わない。
 - `timer` イベントノードはそれぞれ独立した `setInterval` と tick を持つ。発火は `{tick, timerNodeId}` を運び、該当ノードだけが Run を開始する。
 - ページ非表示時は timer を停止して入力を解放し、表示時に再開する。停止中の tick は補完しない。
 - Session 終了時は timer をすべて停止する。

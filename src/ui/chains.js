@@ -6,20 +6,27 @@ import {
   NODE_CATEGORIES,
   NODE_DEFS,
   PORT_LABELS,
+  autoLayoutGraph,
+  chainNodeHeight,
   chainToMermaid,
   createChainNode,
+  findFreePosition,
   getGroupOptions,
   inferPermissions,
   nodeSubtitle,
   nodeTitle,
   validateChainGraph,
   valueRef,
+  CHAIN_NODE_WIDTH,
+  CHAIN_PORT_TOP,
+  CHAIN_PORT_SPACING,
 } from "../core/chain-model.js";
 import { collectComponentOptions } from "../core/layout.js";
 import { componentSupportsEvent, eventsForComponent } from "../core/component-events.js";
 import { findNode } from "../core/tree.js";
 import { newId } from "../core/ids.js";
 import { clamp } from "../core/util.js";
+import { requestFocus, takeFocus } from "./navigation.js";
 import {
   button,
   copyText,
@@ -30,15 +37,14 @@ import {
   textInput,
 } from "./dom.js";
 
-const NODE_WIDTH = 200;
+const NODE_WIDTH = CHAIN_NODE_WIDTH;
 const HEADER_H = 36;
-const PORT_TOP = 48;
-const PORT_SPACING = 22;
+const PORT_TOP = CHAIN_PORT_TOP;
+const PORT_SPACING = CHAIN_PORT_SPACING;
+const PANEL_STORAGE = "easyw2in.chainsPanels";
 
 function nodeHeight(node) {
-  const def = NODE_DEFS[node.type];
-  const count = Math.max(def?.inputs.length || 0, def?.outputs.length || 0, 1);
-  return Math.max(84, PORT_TOP + (count - 1) * PORT_SPACING + 24);
+  return chainNodeHeight(node);
 }
 
 function portY(index) {
@@ -87,6 +93,20 @@ export function mount(container, ctx) {
   const zoomLabel = el("span", { class: "muted small", text: "100%" });
   const countLabel = el("span", { class: "muted small" });
   const svg = svgEl("svg", { class: "chain-svg" });
+  const leftPanel = el("aside", { class: "panel panel-left" },
+    el("div", { class: "panel-head" }, el("h2", { text: t("chains.title") })),
+    palette,
+  );
+  const rightPanel = el("aside", { class: "panel panel-right" },
+    el("div", { class: "panel-head" }, el("h2", { text: t("chains.inspector") })),
+    inspector,
+  );
+  const panelState = { left: false, right: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PANEL_STORAGE) || "{}");
+    panelState.left = saved.left === true;
+    panelState.right = saved.right === true;
+  } catch { /* defaults */ }
 
   const unsubscribe = store.subscribe((_, reason) => {
     if (reason === "save-state") return;
@@ -95,44 +115,127 @@ export function mount(container, ctx) {
     renderInspector();
   });
 
-  container.append(
-    el("section", { class: "view chains-view" },
-      el("div", { class: "workbench" },
-        el("aside", { class: "panel panel-left" },
-          el("div", { class: "panel-head" }, el("h2", { text: t("chains.title") })),
-          palette,
-        ),
-        el("div", { class: "canvas-column" },
-          el("div", { class: "canvas-toolbar" },
-            countLabel,
-            el("span", { class: "spacer" }),
-            zoomLabel,
-          ),
-          canvasHost,
-        ),
-        el("aside", { class: "panel panel-right" },
-          el("div", { class: "panel-head" }, el("h2", { text: t("chains.inspector") })),
-          inspector,
-        ),
-      ),
+  function applyPanels() {
+    leftPanel.hidden = panelState.left;
+    rightPanel.hidden = panelState.right;
+    workbench.classList.toggle("panels-left-hidden", panelState.left);
+    workbench.classList.toggle("panels-right-hidden", panelState.right);
+    try { localStorage.setItem(PANEL_STORAGE, JSON.stringify(panelState)); } catch { /* ignore */ }
+    leftToggle.setAttribute("aria-expanded", String(!panelState.left));
+    leftToggle.title = t("chains.toggleLeft");
+    rightToggle.setAttribute("aria-expanded", String(!panelState.right));
+    rightToggle.title = t("chains.toggleRight");
+    requestAnimationFrame(() => renderCanvas());
+  }
+
+  const leftToggle = el("button", { type: "button", class: "icon-button", onclick: () => { panelState.left = !panelState.left; applyPanels(); } }, "左");
+  const rightToggle = el("button", { type: "button", class: "icon-button", onclick: () => { panelState.right = !panelState.right; applyPanels(); } }, "右");
+  const layoutButton = el("button", { type: "button", class: "secondary small-button", onclick: () => arrangeGraph() }, t("chains.autoLayout"));
+
+  const canvasColumn = el("div", { class: "canvas-column" },
+    el("div", { class: "canvas-toolbar" },
+      countLabel,
+      el("span", { class: "spacer" }),
+      layoutButton,
+      leftToggle,
+      rightToggle,
+      zoomLabel,
     ),
+    canvasHost,
   );
+  const workbench = el("div", { class: "workbench" }, leftPanel, canvasColumn, rightPanel);
+
+  container.append(el("section", { class: "view chains-view" }, workbench));
   canvasHost.append(svg);
+  applyPanels();
 
   function selectedNode() {
     return project.chains.nodes.find((node) => node.id === selectedId) || null;
   }
 
   function addNode(type) {
+    const anchor = selectedNode();
     const rect = canvasHost.getBoundingClientRect();
-    const x = (rect.width / 2 - view.x) / view.scale - NODE_WIDTH / 2 + Math.random() * 20;
-    const y = (rect.height / 2 - view.y) / view.scale - 40 + Math.random() * 20;
-    const node = createChainNode(type, Math.round(x), Math.round(y));
+    const center = {
+      x: (rect.width / 2 - view.x) / view.scale - NODE_WIDTH / 2,
+      y: (rect.height / 2 - view.y) / view.scale - 40,
+    };
+    const visibleRight = (rect.width - view.x) / view.scale - 40;
+    let desired = anchor ? { x: anchor.x + NODE_WIDTH + 60, y: anchor.y } : center;
+    if (anchor && desired.x + NODE_WIDTH > visibleRight) {
+      desired = { x: anchor.x, y: anchor.y + nodeHeight(anchor) + 40 };
+    }
+    const node = createChainNode(type, 0, 0);
+    const spot = findFreePosition(project.chains.nodes, Math.round(desired.x), Math.round(desired.y), NODE_WIDTH, nodeHeight(node));
+    node.x = spot.x;
+    node.y = spot.y;
+    const port = anchor ? freeOutPort(anchor) : null;
+    const connectTo = port && NODE_DEFS[type]?.inputs.includes("in") ? { node: anchor.id, port } : null;
     selectedId = node.id;
     selectedEdgeId = null;
     store.update(`Add ${type}`, (next) => {
       next.chains.nodes.push(node);
+      if (connectTo) {
+        next.chains.connections.push({
+          id: newId("e"),
+          from: { node: connectTo.node, port: connectTo.port },
+          to: { node: node.id, port: "in" },
+        });
+      }
     });
+    ensureVisible(node);
+  }
+
+  function ensureVisible(node) {
+    const width = Math.max(320, canvasHost.clientWidth || 800);
+    const height = Math.max(240, canvasHost.clientHeight || 600);
+    const margin = 48;
+    let changed = false;
+    const left = -view.x / view.scale;
+    const top = -view.y / view.scale;
+    const right = (width - view.x) / view.scale;
+    const bottom = (height - view.y) / view.scale;
+    if (node.x + NODE_WIDTH > right - margin) { view.x = width - margin - (node.x + NODE_WIDTH) * view.scale; changed = true; }
+    if (node.x < left + margin) { view.x = margin - node.x * view.scale; changed = true; }
+    if (node.y + nodeHeight(node) > bottom - margin) { view.y = height - margin - (node.y + nodeHeight(node)) * view.scale; changed = true; }
+    if (node.y < top + margin) { view.y = margin - node.y * view.scale; changed = true; }
+    if (changed) applyView();
+  }
+
+  function freeOutPort(node) {
+    const def = NODE_DEFS[node.type];
+    if (!def || def.outputs.length !== 1) return null;
+    const port = def.outputs[0];
+    const used = project.chains.connections.some((edge) => edge.from.node === node.id && edge.from.port === port);
+    return used ? null : port;
+  }
+
+  function arrangeGraph() {
+    if (!project.chains.nodes.length) return;
+    const positions = autoLayoutGraph(project.chains.nodes, project.chains.connections);
+    store.update("Arrange chain graph", (next) => {
+      for (const node of next.chains.nodes) {
+        const position = positions.get(node.id);
+        if (position) { node.x = position.x; node.y = position.y; }
+      }
+    });
+    fitView();
+  }
+
+  function fitView() {
+    const nodes = project.chains.nodes;
+    if (!nodes.length) return;
+    const width = Math.max(320, canvasHost.clientWidth || 800);
+    const height = Math.max(240, canvasHost.clientHeight || 600);
+    const minX = Math.min(...nodes.map((node) => node.x));
+    const minY = Math.min(...nodes.map((node) => node.y));
+    const maxX = Math.max(...nodes.map((node) => node.x + NODE_WIDTH));
+    const maxY = Math.max(...nodes.map((node) => node.y + nodeHeight(node)));
+    const scale = clamp(Math.min((width - 80) / Math.max(1, maxX - minX), (height - 80) / Math.max(1, maxY - minY)), 0.25, 1);
+    view.scale = scale;
+    view.x = (width - (maxX - minX) * scale) / 2 - minX * scale;
+    view.y = (height - (maxY - minY) * scale) / 2 - minY * scale;
+    applyView();
   }
 
   function deleteSelection() {
@@ -255,7 +358,7 @@ export function mount(container, ctx) {
       group.append(svgEl("circle", { class: "port-visual", cx: 0, cy: y, r: 4 }));
       group.append(svgEl("circle", {
         class: "port-hit",
-        cx: 0, cy: y, r: 10,
+        cx: 0, cy: y, r: 14,
         role: "button", tabindex: "0",
         "aria-label": `input ${port}`,
         "data-node": node.id, "data-port": port, "data-direction": "in",
@@ -267,7 +370,7 @@ export function mount(container, ctx) {
       group.append(svgEl("circle", { class: "port-visual", cx: NODE_WIDTH, cy: y, r: 4 }));
       group.append(svgEl("circle", {
         class: "port-hit",
-        cx: NODE_WIDTH, cy: y, r: 10,
+        cx: NODE_WIDTH, cy: y, r: 14,
         role: "button", tabindex: "0",
         "aria-label": `output ${port}`,
         "data-node": node.id, "data-port": port, "data-direction": "out",
@@ -304,12 +407,36 @@ export function mount(container, ctx) {
         const current = node.params?.[field.showIf.field];
         if (current !== field.showIf.equals) continue;
       }
+      if (field.showIfPayload) {
+        const payload = EVENT_TYPES[node.params?.event]?.payload || [];
+        if (!payload.includes(field.showIfPayload)) continue;
+        if (field.showIfPayload === "direction" && node.params?.sourceId) {
+          const source = findNode(project.designer.root, node.params.sourceId);
+          if (source && !["dpad", "joystick", "touchpad"].includes(source.type)) continue;
+        }
+      }
       inspector.append(labeled(fieldLabel(field), fieldEditor(field, node)));
     }
     if (node.type === "event" && node.params?.sourceId) {
       const sourceNode = findNode(project.designer.root, node.params.sourceId);
-      if (sourceNode && !componentSupportsEvent(sourceNode.type, node.params.event)) {
-        inspector.append(el("p", { class: "warning-note", text: t("chains.eventUnsupported") }));
+      if (sourceNode) {
+        inspector.append(
+          el("div", { class: "source-link" },
+            el("span", { class: "muted small", text: `${sourceNode.name} (${sourceNode.type})` }),
+            button(t("chains.showInDesigner"), () => {
+              requestFocus({ view: "designer", componentId: sourceNode.id });
+              location.hash = "#/designer";
+            }, "secondary small-button"),
+          ),
+        );
+        if (!componentSupportsEvent(sourceNode.type, node.params.event)) {
+          inspector.append(el("p", { class: "warning-note", text: t("chains.eventUnsupported") }));
+        }
+        if (sourceNode.type === "text-input" && node.params.event === "change") {
+          inspector.append(el("p", { class: "warning-note", text: t("chains.textChangeHint") }));
+        }
+      } else {
+        inspector.append(el("p", { class: "error-note", text: t("chains.sourceMissing") }));
       }
     }
     renderSummary();
@@ -356,6 +483,7 @@ export function mount(container, ctx) {
     const map = {
       event: "chains.eventType",
       sourceId: "chains.source",
+      direction: "chains.direction",
       interval: "chains.interval",
       code: "chains.key",
       text: "chains.text",
@@ -367,6 +495,7 @@ export function mount(container, ctx) {
       name: "chains.varName",
       value: "chains.value",
       hold: "chains.hold",
+      scope: "chains.releaseScope",
       left: "chains.left",
       op: "chains.operator",
       right: "chains.right",
@@ -409,7 +538,7 @@ export function mount(container, ctx) {
       case "number":
         return numberInput(value, set, { min: 0, max: 3600000 });
       case "value":
-        return valueEditor(value || valueRef(), set, { asText: field.key === "text" });
+        return valueEditor(value || valueRef(), set, { asText: field.key === "text", fields: payloadFieldsFor(node) });
       case "select":
         return selectInput(
           (field.options || []).map((item) => (typeof item === "string"
@@ -432,7 +561,34 @@ export function mount(container, ctx) {
     }
   }
 
-  function valueEditor(inputRef, set, { asText = false } = {}) {
+  function payloadFieldsFor(node) {
+    const seen = new Set();
+    const queue = [node.id];
+    const events = new Set();
+    while (queue.length) {
+      const id = queue.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const edge of project.chains.connections) {
+        if (edge.to.node !== id) continue;
+        const from = project.chains.nodes.find((item) => item.id === edge.from.node);
+        if (!from) continue;
+        if (from.type === "event") {
+          if (from.params?.event) events.add(from.params.event);
+        } else {
+          queue.push(from.id);
+        }
+      }
+    }
+    if (!events.size) return EVENT_PAYLOAD_FIELDS;
+    const fields = new Set(["sourceId"]);
+    for (const event of events) {
+      for (const field of EVENT_TYPES[event]?.payload || []) fields.add(field);
+    }
+    return [...fields];
+  }
+
+  function valueEditor(inputRef, set, { asText = false, fields = EVENT_PAYLOAD_FIELDS } = {}) {
     const ref = typeof inputRef === "object" && inputRef !== null ? inputRef : { mode: "literal", value: inputRef };
     const mode = ref.mode || "literal";
     const wrap = el("div", { class: "value-editor" });
@@ -457,7 +613,7 @@ export function mount(container, ctx) {
         set(valueRef("literal", !asText && text.trim() !== "" && Number.isFinite(number) ? number : text));
       }));
     } else if (mode === "event") {
-      wrap.append(selectInput(EVENT_PAYLOAD_FIELDS, ref.path || EVENT_PAYLOAD_FIELDS[0], (path) => set(valueRef("event", path))));
+      wrap.append(selectInput(fields, ref.path || fields[0], (path) => set(valueRef("event", path))));
     } else {
       wrap.append(textInput(ref.name || "var1", (name) => set(valueRef("variable", name)), "var1"));
     }
@@ -523,12 +679,39 @@ export function mount(container, ctx) {
     event.stopPropagation();
     const nodeId = hit.getAttribute("data-node");
     const port = hit.getAttribute("data-port");
+    if (connecting && connecting.sticky && connecting.node.id === nodeId && connecting.port === port) {
+      connecting = null;
+      renderCanvas();
+      return;
+    }
     const node = project.chains.nodes.find((item) => item.id === nodeId);
     if (!node) return;
     const world = toWorld(event.clientX, event.clientY);
-    connecting = { node, port, x: world.x, y: world.y };
+    connecting = {
+      node, port, x: world.x, y: world.y,
+      sticky: false, moved: false,
+      startX: event.clientX, startY: event.clientY,
+    };
     renderCanvas();
   });
+
+  function tryConnect(from, toNode, toPort) {
+    if (!from || toNode === from.node.id) return false;
+    const taken = project.chains.connections.some((edge) => edge.to.node === toNode && edge.to.port === toPort);
+    const outgoing = project.chains.connections.some((edge) => edge.from.node === from.node.id && edge.from.port === from.port);
+    if (taken || outgoing) {
+      ctx.toast(t("chains.connectHint"), "error");
+      return false;
+    }
+    store.update("Connect nodes", (next) => {
+      next.chains.connections.push({
+        id: newId("e"),
+        from: { node: from.node.id, port: from.port },
+        to: { node: toNode, port: toPort },
+      });
+    });
+    return true;
+  }
 
   window.addEventListener("pointermove", (event) => {
     if (panning) {
@@ -543,6 +726,7 @@ export function mount(container, ctx) {
       dragging.y = Math.round(dragging.originY + dy);
       dragging.element.setAttribute("transform", `translate(${dragging.x},${dragging.y})`);
     } else if (connecting) {
+      if (Math.hypot(event.clientX - connecting.startX, event.clientY - connecting.startY) > 3) connecting.moved = true;
       const world = toWorld(event.clientX, event.clientY);
       connecting.x = world.x;
       connecting.y = world.y;
@@ -568,28 +752,45 @@ export function mount(container, ctx) {
       }
     } else if (connecting) {
       const current = connecting;
-      connecting = null;
       const under = document.elementFromPoint(event.clientX, event.clientY);
       const target = under?.closest?.(".port-hit");
       if (target && target.getAttribute("data-direction") === "in") {
-        const toNode = target.getAttribute("data-node");
-        const toPort = target.getAttribute("data-port");
-        if (toNode !== current.node.id) {
-          const taken = project.chains.connections.some((edge) => edge.to.node === toNode && edge.to.port === toPort);
-          const outgoing = project.chains.connections.some((edge) => edge.from.node === current.node.id && edge.from.port === current.port);
-          if (taken || outgoing) {
-            ctx.toast(t("chains.connectHint"), "error");
-          } else {
-            store.update("Connect nodes", (next) => {
-              next.chains.connections.push({
-                id: newId("e"),
-                from: { node: current.node.id, port: current.port },
-                to: { node: toNode, port: toPort },
-              });
-            });
-          }
-        }
+        tryConnect(current, target.getAttribute("data-node"), target.getAttribute("data-port"));
+        connecting = null;
+      } else if (!current.moved && target && target.getAttribute("data-direction") === "out" &&
+                 target.getAttribute("data-node") === current.node.id && target.getAttribute("data-port") === current.port) {
+        // A click (no drag) arms click-to-connect; the next in-port click finishes it.
+        current.sticky = true;
+        const world = toWorld(event.clientX, event.clientY);
+        current.x = world.x;
+        current.y = world.y;
+      } else {
+        connecting = null;
       }
+      renderCanvas();
+    }
+  });
+
+  svg.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const hit = event.target.closest?.(".port-hit");
+    if (!hit) return;
+    event.preventDefault();
+    const nodeId = hit.getAttribute("data-node");
+    const port = hit.getAttribute("data-port");
+    const direction = hit.getAttribute("data-direction");
+    if (direction === "out") {
+      if (connecting && connecting.node.id === nodeId && connecting.port === port) {
+        connecting = null;
+      } else {
+        const node = project.chains.nodes.find((item) => item.id === nodeId);
+        if (!node) return;
+        connecting = { node, port, x: node.x + NODE_WIDTH, y: node.y + PORT_TOP, sticky: true, moved: false, startX: 0, startY: 0 };
+      }
+      renderCanvas();
+    } else if (connecting) {
+      tryConnect(connecting, nodeId, port);
+      connecting = null;
       renderCanvas();
     }
   });
@@ -639,6 +840,21 @@ export function mount(container, ctx) {
   renderPalette();
   renderCanvas();
   renderInspector();
+
+  const focus = takeFocus("chains");
+  if (focus?.sourceId) {
+    const eventNode = project.chains.nodes.find((node) => node.type === "event" && node.params?.sourceId === focus.sourceId);
+    if (eventNode) {
+      selectedId = eventNode.id;
+      selectedEdgeId = null;
+      const width = canvasHost.clientWidth || 800;
+      const height = canvasHost.clientHeight || 600;
+      view.x = width / 2 - (eventNode.x + NODE_WIDTH / 2) * view.scale;
+      view.y = height / 2 - (eventNode.y + nodeHeight(eventNode) / 2) * view.scale;
+      renderCanvas();
+      renderInspector();
+    }
+  }
 
   return () => {
     unsubscribe();

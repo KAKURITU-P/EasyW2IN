@@ -210,7 +210,11 @@ a { color: var(--accent); }
   display: grid;
   grid-template-columns: var(--panel-left) minmax(0, 1fr) var(--panel-right);
 }
+.workbench.panels-left-hidden { grid-template-columns: minmax(0, 1fr) var(--panel-right); }
+.workbench.panels-right-hidden { grid-template-columns: var(--panel-left) minmax(0, 1fr); }
+.workbench.panels-left-hidden.panels-right-hidden { grid-template-columns: minmax(0, 1fr); }
 .panel { display: flex; flex-direction: column; min-height: 0; background: var(--surface-1); border-right: 1px solid var(--line); }
+.panel[hidden] { display: none; }
 .panel-right { border-right: 0; border-left: 1px solid var(--line); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 34px; }
 .panel-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
@@ -255,6 +259,7 @@ a { color: var(--accent); }
   border: 1px solid var(--line); font-size: 10px; letter-spacing: .04em;
 }
 .node-id { color: var(--faint); overflow-wrap: anywhere; }
+.source-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .inspector-section { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
 .inspector-section:first-child { border-top: 0; padding-top: 0; }
 .field { display: flex; flex-direction: column; gap: 3px; }
@@ -287,6 +292,7 @@ a { color: var(--accent); }
 .port-visual { fill: var(--accent); pointer-events: none; }
 .port-hit { fill: transparent; cursor: crosshair; }
 .port-hit:hover { fill: var(--accent); fill-opacity: .2; }
+.port-hit:focus-visible { fill: var(--accent); fill-opacity: .35; stroke: var(--accent); stroke-width: 2; outline: none; }
 .port-label { fill: var(--muted); font-size: 9px; pointer-events: none; }
 .port-label-out { text-anchor: end; }
 .edge-line { fill: none; stroke: var(--accent); stroke-width: 2; opacity: .7; pointer-events: none; }
@@ -416,6 +422,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, .62); }
   .app-shell { height: auto; min-height: 100%; }
   .app-main { overflow: visible; }
   .workbench { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 60vh) auto; }
+  .workbench.panels-left-hidden, .workbench.panels-right-hidden, .workbench.panels-left-hidden.panels-right-hidden { grid-template-columns: 1fr; }
   .panel { max-height: 42vh; }
   .panel-right { border-left: 0; border-top: 1px solid var(--line); }
   .export-layout { grid-template-columns: 1fr; }

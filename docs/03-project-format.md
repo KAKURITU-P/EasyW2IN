@@ -2,7 +2,7 @@
 
 - 版: 0.1
 - 形式識別子: `easyw2in-project`
-- 形式バージョン: `1`
+- 形式バージョン: `2`
 
 ## 1. 二つの保存先
 
@@ -33,7 +33,7 @@
 ```json
 {
   "format": "easyw2in-project",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "prj_01J...",
   "name": "My Input",
   "createdAt": "2026-12-15T00:00:00.000Z",
@@ -181,6 +181,8 @@ project.ew2in
 - 破壊的な変更はメジャー増加。追加フィールドは既定値で吸収する。
 - マイグレーション関数は `migrations[from] -> to` として実装し、元データを保存したままコピーを変換する。
 - 書き出しは常に現行版。
+- 形式 1 → 2: `key.up` と `pointer.button(down: false)` の `scope` を `key`（全所有者解放）にする。形式 1 の動作を保ち、新規ノードは `self`。詳細と Runtime 側の動作変更は [入力意味と制作体験の改善](11-input-semantics-and-usability.md) を参照。
+- 形式 1 のプロジェクトを開くと更新の通知を表示する。
 
 ## 6. Mermaid 出力
 
@@ -192,6 +194,7 @@ project.ew2in
 
 ## 8. 互換性の約束
 
-- `formatVersion` 1 の範囲で追加フィールドは無視できる。
+- 形式 1 のプロジェクトは形式 2 へ移行して読み込む（`key.up` などの解放範囲は従来の全所有者解放を保つ）。
+- 追加フィールドは既定値で吸収する。
 - 未知の Node type を含むプロジェクトは、既知部分を編集できるが、未知部分を削除・上書きしない。
 - 将来 EasyW2IN を離れる場合でも、`project.json` と資産を取り出せば独立開発へ移行できる。

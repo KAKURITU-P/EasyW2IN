@@ -136,7 +136,7 @@ Deno.test("a press chain leaves a session hold for a later release chain", () =>
       node("pressEv", "event", { event: "press" }),
       node("down", "key.down", { code: "A", hold: "session" }),
       node("releaseEv", "event", { event: "release" }),
-      node("up", "key.up", { code: "A" }),
+      node("up", "key.up", { code: "A", scope: "key" }),
     ],
     [edge("pressEv", "out", "down"), edge("releaseEv", "out", "up")],
   ), sdk);
@@ -145,6 +145,45 @@ Deno.test("a press chain leaves a session hold for a later release chain", () =>
   equal(sdk.calls.up.length, 0, "press run ended but the key is still held");
   runtime.dispatch("release", {});
   equal(sdk.calls.up.join(","), "A", "release chain in a different run released the key");
+  runtime.stop();
+});
+
+Deno.test("key.up with self scope does not release another chain's hold", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("pressEv", "event", { event: "press" }),
+      node("down", "key.down", { code: "A", hold: "session" }),
+      node("releaseEv", "event", { event: "release" }),
+      node("up", "key.up", { code: "A", scope: "self" }),
+    ],
+    [edge("pressEv", "out", "down"), edge("releaseEv", "out", "up")],
+  ), sdk);
+  runtime.dispatch("press", {});
+  runtime.dispatch("release", {});
+  equal(sdk.calls.up.length, 0, "another run's session hold is kept");
+  equal(runtime.getState().heldKeys.join(","), "A", "key is still held");
+  runtime.releaseAll();
+  equal(sdk.calls.releaseAll, 1, "emergency release still releases everything");
+});
+
+Deno.test("event direction filters which chain starts", () => {
+  const sdk = makeSdk();
+  const logs = [];
+  const runtime = makeRuntime(chain(
+    [
+      node("upEv", "event", { event: "press", direction: "up" }),
+      node("upLog", "log", { message: "up" }),
+      node("downEv", "event", { event: "press", direction: "down" }),
+      node("downLog", "log", { message: "down" }),
+    ],
+    [edge("upEv", "out", "upLog"), edge("downEv", "out", "downLog")],
+  ), sdk, logs);
+  runtime.dispatch("press", { direction: "up" }, "pad");
+  assert(logs.some((entry) => entry.message.includes("up")), "up chain ran");
+  assert(!logs.some((entry) => entry.message.includes("down")), "down chain did not run");
+  runtime.dispatch("press", { direction: "down" }, "pad");
+  assert(logs.some((entry) => entry.message.includes("down")), "down chain ran");
   runtime.stop();
 });
 
@@ -297,7 +336,7 @@ Deno.test("pointer button press and release span runs", () => {
       node("pressEv", "event", { event: "press" }),
       node("bdown", "pointer.button", { button: "left", down: true, hold: "session" }),
       node("releaseEv", "event", { event: "release" }),
-      node("bup", "pointer.button", { button: "left", down: false }),
+      node("bup", "pointer.button", { button: "left", down: false, scope: "key" }),
     ],
     [edge("pressEv", "out", "bdown"), edge("releaseEv", "out", "bup")],
   ), sdk);

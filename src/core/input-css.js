@@ -29,6 +29,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP"
 .ew2in-dpad-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px; width: 100%; height: 100%; min-height: 120px; }
 .ew2in-dpad-key { display: flex; align-items: center; justify-content: center; background: #1f2937; border: 1px solid #334155; border-radius: 8px; user-select: none; -webkit-user-select: none; touch-action: none; cursor: pointer; }
 .ew2in-dpad-key.is-pressed { background: #0ea5e9; color: #001018; }
+.ew2in-dpad-key:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
 .ew2in-dpad-key[data-dir="up"] { grid-area: 1 / 2; }
 .ew2in-dpad-key[data-dir="left"] { grid-area: 2 / 1; }
 .ew2in-dpad-center { grid-area: 2 / 2; background: #0f172a; border-radius: 8px; }

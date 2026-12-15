@@ -132,7 +132,12 @@
       element.__easyw2inBound = true;
       var source = element.getAttribute("data-node-id");
       var last = 0;
+      var composing = false;
+      on(element, "compositionstart", function () { composing = true; });
+      on(element, "compositionend", function () { composing = false; });
       on(element, "input", function () {
+        // Never send half-converted IME text.
+        if (composing || element.composing) return;
         var now = Date.now();
         if (now - last < 100) return;
         last = now;
@@ -140,7 +145,14 @@
         runtime.releaseSource(source);
       });
       on(element, "change", function () {
+        if (composing || element.composing) return;
         emit("change", { value: element.value }, source);
+        runtime.releaseSource(source);
+      });
+      on(element, "keydown", function (event) {
+        if (event.key !== "Enter" || event.isComposing) return;
+        event.preventDefault();
+        emit("submit", { value: element.value }, source);
         runtime.releaseSource(source);
       });
     });
@@ -154,7 +166,7 @@
         var activePointer = null;
         function down(event) {
           if (activePointer !== null) return;
-          activePointer = event.pointerId;
+          activePointer = event.pointerId != null ? event.pointerId : "keyboard";
           event.preventDefault();
           capture(key, event);
           key.classList.add("is-pressed");
@@ -173,6 +185,16 @@
         on(key, "pointerup", function (event) { event.preventDefault(); up(event, false); });
         on(key, "pointercancel", function (event) { up(event, true); });
         on(key, "lostpointercapture", function (event) { if (activePointer !== null) up(event, true); });
+        on(key, "keydown", function (event) {
+          if (event.key !== " " && event.key !== "Enter") return;
+          if (event.repeat) { event.preventDefault(); return; }
+          down(event);
+        });
+        on(key, "keyup", function (event) {
+          if (event.key !== " " && event.key !== "Enter") return;
+          up(event, false);
+        });
+        on(key, "blur", function (event) { if (activePointer !== null) up(event, true); });
       });
     });
 
@@ -262,19 +284,24 @@
         var p = point(event);
         state = {
           id: event.pointerId, lastX: event.clientX, lastY: event.clientY,
-          startX: event.clientX, startY: event.clientY, at: Date.now(), moved: 0, long: false, x: p.x, y: p.y,
+          startX: event.clientX, startY: event.clientY, at: Date.now(),
+          moved: 0, long: false, dragging: false, x: p.x, y: p.y,
         };
         element.classList.add("is-pressed");
         emit("press", { x: p.x, y: p.y }, source);
         longTimer = setTimeout(function () {
-          if (!state) return;
+          if (!state || state.dragging) return;
           state.long = true;
+          // The press phase is over: anything it held ends before the long-press action.
+          runtime.releaseSource(source);
           emit("longPress", { x: state.x, y: state.y }, source);
+          runtime.releaseSource(source);
         }, LONG_PRESS_MS);
       });
       on(element, "pointermove", function (event) {
         if (!state || event.pointerId !== state.id) return;
         event.preventDefault();
+        if (state.long) return;
         var dx = event.clientX - state.lastX;
         var dy = event.clientY - state.lastY;
         state.lastX = event.clientX;
@@ -283,7 +310,12 @@
         var p = point(event);
         state.x = p.x;
         state.y = p.y;
-        if (Math.abs(dx) + Math.abs(dy) > 0) emit("drag", { dx: dx, dy: dy }, source);
+        if (!state.dragging && state.moved >= 4) {
+          state.dragging = true;
+          clearTimeout(longTimer);
+          emit("dragStart", { x: p.x, y: p.y }, source);
+        }
+        if (state.dragging && (dx !== 0 || dy !== 0)) emit("drag", { dx: dx, dy: dy }, source);
       });
       function finish(event, cancelled) {
         if (!state || (event.pointerId != null && event.pointerId !== state.id)) return;
@@ -297,15 +329,21 @@
           return;
         }
         emit("release", { x: held.x, y: held.y }, source);
+        // End the press phase before one-shot outcomes so a tap is not a click
+        // while the same gesture still holds a pointer button.
+        runtime.releaseSource(source);
+        var totalDx = event.clientX - held.startX;
+        var totalDy = event.clientY - held.startY;
         var duration = Date.now() - held.at;
-        if (held.moved >= FLICK_DISTANCE && duration <= FLICK_MS) {
-          var dx = event.clientX - held.startX;
-          var dy = event.clientY - held.startY;
-          emit("flick", { dx: dx, dy: dy, direction: direction(dx, dy) }, source);
+        if (held.dragging) {
+          emit("dragEnd", { dx: totalDx, dy: totalDy }, source);
+          if (Math.hypot(totalDx, totalDy) >= FLICK_DISTANCE && duration <= FLICK_MS) {
+            emit("flick", { dx: totalDx, dy: totalDy, direction: direction(totalDx, totalDy) }, source);
+          }
           runtime.releaseSource(source);
           return;
         }
-        if (held.long || held.moved > 10) {
+        if (held.long) {
           runtime.releaseSource(source);
           return;
         }
@@ -319,6 +357,7 @@
           singleTimer = setTimeout(function () {
             singleTimer = 0;
             emit("tap", { x: held.x, y: held.y }, source);
+            runtime.releaseSource(source);
           }, DOUBLE_TAP_MS);
         }
         runtime.releaseSource(source);

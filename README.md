@@ -13,7 +13,7 @@ EasyW2IN は、プログラミング経験が少ない利用者でも、GUI と�
 ## 主な機能
 
 - **Project** - IndexedDB による複数プロジェクト管理、プロジェクトファイル（第一候補 `.ew2in`）への入出力
-- **Designer** - Vertical / Horizontal / Grid / Free コンテナと、Button / Label / Slider / Switch / Text / D-Pad / Joystick / Touchpad / Progress の配置
+- **Designer** - Vertical / Horizontal / Grid / Free コンテナと、Button / Label / Slider / Switch / Text / D-Pad / Touchpad の配置（Joystick / Progress / Image は既存プロジェクトとの互換のため読み込めるが、初期パレットには出さない）
 - **Chains** - イベント駆動のノードエディター。分岐、変数、待機、繰り返し
 - **Preview** - 実際に出力する HTML/CSS/JS を sandbox iframe と模擬 W2IN SDK で実行
 - **Export** - 権限の抽出、アイコン、Ed25519 署名、`.w2in` パッケージ生成と自己検査
@@ -72,6 +72,7 @@ tests/                Deno テスト
 - [未決定事項・制限事項](docs/08-open-questions.md)
 - [UI/UX 品質監査](docs/09-ui-audit.md)
 - [コンポーネント設計の再評価](docs/10-component-design-review.md)
+- [入力意味と制作体験の改善](docs/11-input-semantics-and-usability.md)
 - [W2IN 参照記録](docs/w2in-reference.md)
 
 ## セキュリティ
