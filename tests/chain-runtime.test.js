@@ -431,3 +431,122 @@ Deno.test("chain runtime stops a runaway loop at the step limit", async () => {
   assert(logs.some((entry) => entry.message.includes("step limit")), "step limit logged");
   runtime.stop();
 });
+
+Deno.test("run owner ids are compared exactly", async () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "tap" }),
+      node("down", "key.down", { code: "A", hold: "run" }),
+      node("wait", "wait", { ms: { mode: "event", path: "ms" } }),
+    ],
+    [edge("ev", "out", "down"), edge("down", "out", "wait")],
+  ), sdk);
+  for (let i = 0; i < 10; i++) runtime.dispatch("tap", { ms: i === 0 ? 10 : 5000 });
+  await sleep(80);
+  const owners = runtime.getState().keyOwners.A || [];
+  assert(!owners.includes("run:run_1"), "run_1 has ended");
+  assert(owners.includes("run:run_10"), "run_10 still owns the key");
+  runtime.stop();
+});
+
+Deno.test("source owner ids are compared exactly", () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "press" }),
+      node("down", "key.down", { code: "A", hold: "source" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 5000 } }),
+    ],
+    [edge("ev", "out", "down"), edge("down", "out", "wait")],
+  ), sdk);
+  runtime.dispatch("press", {}, "btn1");
+  runtime.dispatch("press", {}, "btn10");
+  runtime.releaseSource("btn1");
+  equal(sdk.calls.up.length, 0, "btn10 still holds the key");
+  runtime.releaseSource("btn10");
+  equal(sdk.calls.up.length, 1, "up after the last owner");
+  runtime.stop();
+});
+
+Deno.test("a source hold acquired after the gesture ended is refused", async () => {
+  const sdk = makeSdk();
+  const logs = [];
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "press" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 100 } }),
+      node("down", "key.down", { code: "A", hold: "source" }),
+    ],
+    [edge("ev", "out", "wait"), edge("wait", "out", "down")],
+  ), sdk, logs);
+  runtime.dispatch("press", {}, "btn1");
+  runtime.releaseSource("btn1");
+  await sleep(200);
+  equal(sdk.calls.down.length, 0, "no key down after the gesture ended");
+  assert(logs.some((entry) => entry.message.includes("source gesture already ended")), "refusal is logged");
+  runtime.stop();
+});
+
+Deno.test("a pointer button hold after the gesture ended is refused", async () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "press" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 100 } }),
+      node("down", "pointer.button", { button: "left", down: true, hold: "source" }),
+    ],
+    [edge("ev", "out", "wait"), edge("wait", "out", "down")],
+  ), sdk);
+  runtime.dispatch("press", {}, "pad1");
+  runtime.releaseSource("pad1");
+  await sleep(200);
+  equal(sdk.calls.button.length, 0, "no pointer button after the gesture ended");
+  runtime.stop();
+});
+
+Deno.test("a deliberate delayed macro still runs after the gesture ends", async () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "press" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 50 } }),
+      node("down", "key.down", { code: "A", hold: "run" }),
+    ],
+    [edge("ev", "out", "wait"), edge("wait", "out", "down")],
+  ), sdk);
+  runtime.dispatch("press", {}, "btn1");
+  runtime.releaseSource("btn1");
+  await sleep(120);
+  equal(sdk.calls.down.join(","), "A", "run hold is allowed");
+  equal(sdk.calls.up.join(","), "A", "run hold ends with the run");
+  runtime.stop();
+});
+
+Deno.test("an emergency release blocks waiting runs until a new gesture", async () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "tap" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 50 } }),
+      node("down", "key.down", { code: "A", hold: "run" }),
+      node("tapB", "key.tap", { code: "B" }),
+      node("pressEv", "event", { event: "press" }),
+      node("tapC", "key.tap", { code: "C" }),
+    ],
+    [
+      edge("ev", "out", "wait"),
+      edge("wait", "out", "down"),
+      edge("down", "out", "tapB"),
+      edge("pressEv", "out", "tapC"),
+    ],
+  ), sdk);
+  runtime.dispatch("tap", {});
+  runtime.releaseAll({ block: true });
+  await sleep(120);
+  equal(sdk.calls.down.length, 0, "waiting run cannot press");
+  equal(sdk.calls.tap.length, 0, "waiting run cannot tap");
+  runtime.dispatch("press", {}, "btn1");
+  equal(sdk.calls.tap.join(","), "C", "a new gesture resumes input");
+  runtime.stop();
+});

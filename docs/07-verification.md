@@ -12,7 +12,7 @@
 deno task test
 ```
 
-結果: **53 tests passed / 0 failed**（`tests/`、約 4 秒）。
+結果: **65 tests passed / 0 failed**（`tests/`、約 4 秒）。
 
 | ファイル | 件数 | 内容 |
 | --- | --- | --- |
@@ -24,7 +24,8 @@ deno task test
 | `tests/chain-layout.test.js` | 3 | 階層レイアウトの非重複、循環ノードの配置、空き位置の探索 |
 | `tests/component-bindings.test.js` | 1 | ダブルタップ遅延の判定 |
 | `tests/component-events.test.js` | 1 | コンポーネント・イベント対応表と実行時 bindings の一致 |
-| `tests/chain-runtime.test.js` | 18 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、`key.up` の範囲、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、方向フィルタ、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
+| `tests/chain-runtime.test.js` | 24 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、`key.up` の範囲、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、方向フィルタ、所有者 ID の完全一致、操作終了後の遅延保持の拒否、緊急解放、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
+| `tests/verification-artifacts.test.js` | 6 | 実 Runtime 検証用の 3 プロジェクトの読み込み・厳密検証、3 パッケージの整合性・ID・権限 |
 
 補足: ステップ上限テストは意図的に無限ループを作り、100,000 ステップで Run が停止することを確認する（約 3 秒）。
 
@@ -216,3 +217,44 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
 - 実 IME での変換中・確定の挙動。
 - モバイル、Firefox / Safari、画面読み上げによるアクセシビリティ監査。
 - 暗号化鍵バックアップの UI、プロジェクト読み込みの衝突操作。
+
+## 8. 公開前の品質改善（2026-12-16）
+
+### 8.1 所有者 ID の完全一致
+
+- `releaseOwnerPrefix()` は `owner === prefix || owner.startsWith(prefix + ":")` で判定する。`run:run_1` が `run:run_10` を解放しない。
+- `source:<id>`（方向なし）は `source:<id>:<direction>` をまとめて解放する。`source:<id>` と `source:<id>0` のような別 ID は一致しない。
+
+### 8.2 操作終了後の遅延入力
+
+- 入力元の操作終了時刻を記録し、操作終了後に `source` 保持を取得しようとする Run は拒否する。理由をログに残す。
+- 意図的な遅延マクロ（`run` / `session` 保持）は止めない。
+- 全入力解放（緊急解放、権限剥奪、外部解放）の後は、既存の Run と、次の操作が始まるまでの入力発生をブロックする。新しい操作で再開する。
+- 通常の操作終了、操作キャンセル、セッション全体の安全停止を区別する。
+
+### 8.3 修正前後の回帰
+
+`72b0728` のスナップショットに新しいテストを適用すると **5 件が失敗**し、修正後は同じテストが通る。
+
+- run_1 と run_10 の所有者識別
+- source の所有者識別（btn1 / btn10）
+- 操作終了後の source キー保持の拒否
+- 操作終了後のポインタボタン保持の拒否
+- 緊急解放後の待機 Run の入力拒否
+
+意図的な遅延マクロのテストは修正前後とも通る（過剰な停止をしていないことの確認）。
+
+### 8.4 実 Runtime 検証用の成果物
+
+`verification/runtime-check/` に、通常の制作 UI から作った 3 Input の `.ew2in` と、通常の Export から生成した `.w2in`、SHA-256、権限、期待結果、実機手順を置いた。
+
+- 3 パッケージとも公式 manifest Schema（W2IN 1.0）に **VALID**。
+- 3 パッケージとも整合性検査に合格し、**未署名**。署名鍵は選択・変更していない。
+- 実 W2IN Runtime / 実機では **未検証**。
+
+### 8.5 未検証
+
+- 実 W2IN Box での 3 成果物の実行。
+- 実機 IME、モバイル、画面読み上げ。
+- 暗号化鍵バックアップの UI 操作。
+- 専用オリジンや暗号化保存の採用（設計案は `docs/12-key-storage-and-origin.md`）。

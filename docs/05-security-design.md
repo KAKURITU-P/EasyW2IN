@@ -123,6 +123,7 @@ GitHub Pages のプロジェクトページは `https://<owner>.github.io` と�
 - EasyW2IN 自身の CSP は `index.html` に設定する。
 - Preview は別ドキュメント（`preview-host.html`）で実行し、エディターの CSP を弱めない。
 - 署名は「この manifest がこの鍵の持ち主に作られた」ことの自己整合性を示すだけで、発行者や安全性を保証しない。
+- 現行実装に基づく保存場所・脅威・選択肢は [署名鍵の保存と配信オリジン](12-key-storage-and-origin.md) に整理した。
 
 
 ## 8. サプライチェーン

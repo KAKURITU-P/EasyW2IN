@@ -143,6 +143,8 @@ ownerId:
   2. その Run が所有する `run:<runId>` 入力を解放する。
   3. 以降の `step` 呼び出しを無視する。
 - 操作キャンセル（pointercancel など）は bindings が `source` 所有者だけを解放する。チェーンで追加の保持を片付ける場合は `key.up` / `pointer.button(down: false)` の `self` を使う。`key.releaseAll` は緊急停止用で、通常のキャンセルには使わない。
+- `key.releaseAll`、権限剥奪、外部からの入力解放は「全入力解放」として扱い、実行中の Run と、次の操作が始まるまでの入力発生をブロックする。新しいコンポーネント操作で再開する。通常の操作終了やキャンセルではブロックしない。
+- 入力元の操作終了後に `source` 保持を取得しようとする Run は拒否される。意図的な遅延マクロは `run` / `session` 保持を使う。
 - `timer` イベントノードはそれぞれ独立した `setInterval` と tick を持つ。発火は `{tick, timerNodeId}` を運び、該当ノードだけが Run を開始する。
 - ページ非表示時は timer を停止して入力を解放し、表示時に再開する。停止中の tick は補完しない。
 - Session 終了時は timer をすべて停止する。

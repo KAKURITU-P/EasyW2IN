@@ -48,6 +48,10 @@
     var keyOwners = new Map();
     var buttonOwners = new Map();
     var holdOrder = [];
+    var endedSources = new Map();
+    var sourceSeq = 0;
+    var inputEpoch = 0;
+    var inputBlocked = false;
     var runs = new Map();
     var sessionTimers = new Map();
     var timerTicks = Object.create(null);
@@ -174,8 +178,16 @@
       return "session:" + run.id;
     }
 
-    function acquire(owner, type, code) {
+    function acquire(owner, type, code, run) {
       code = String(code);
+      if (inputBlocked || (run && run.epoch !== inputEpoch)) {
+        log("input skipped: a full input release happened; operate a control to resume", "warn");
+        return false;
+      }
+      if (sourceHoldBlocked(owner, run)) {
+        log("input skipped: the source gesture already ended", "warn");
+        return false;
+      }
       var ledger = ledgerFor(type);
       var owners = ledger.get(code);
       if (!owners) {
@@ -234,12 +246,38 @@
       reportHeld();
     }
 
+    function ownerMatchesPrefix(owner, prefix) {
+      return owner === prefix || owner.indexOf(prefix + ":") === 0;
+    }
+
+    function sourceHoldBlocked(owner, run) {
+      if (String(owner).indexOf("source:") !== 0) return false;
+      var startSeq = run ? run.startSeq : sourceSeq;
+      var blocked = false;
+      endedSources.forEach(function (seq, prefix) {
+        if (seq > startSeq && ownerMatchesPrefix(owner, prefix)) blocked = true;
+      });
+      return blocked;
+    }
+
     function releaseOwnerPrefix(prefix) {
       var snapshot = holdOrder.slice();
       for (var i = snapshot.length - 1; i >= 0; i--) {
         var entry = snapshot[i];
-        if (entry.owner.indexOf(prefix) === 0) release(entry.owner, entry.type, entry.code);
+        if (ownerMatchesPrefix(entry.owner, prefix)) release(entry.owner, entry.type, entry.code);
       }
+    }
+
+    function inputAllowed(run) {
+      if (inputBlocked) {
+        log("input skipped: a full input release happened; operate a control to resume", "warn");
+        return false;
+      }
+      if (run && run.epoch !== inputEpoch) {
+        log("input skipped: this run started before a full input release", "warn");
+        return false;
+      }
+      return true;
     }
 
     function releaseRunInput(run) {
@@ -260,7 +298,14 @@
 
     function releaseSource(sourceId, suffix) {
       var source = String(sourceId || "unknown");
-      releaseOwnerPrefix("source:" + source + (suffix ? ":" + suffix : ""));
+      var prefix = "source:" + source + (suffix ? ":" + suffix : "");
+      sourceSeq += 1;
+      endedSources.set(prefix, sourceSeq);
+      releaseOwnerPrefix(prefix);
+      // Only releases newer than an active run's start can still block it.
+      var minStart = Infinity;
+      runs.forEach(function (active) { if (active.startSeq < minStart) minStart = active.startSeq; });
+      endedSources.forEach(function (seq, key) { if (seq <= minStart) endedSources.delete(key); });
     }
 
     function clearRunTimers(run) {
@@ -304,7 +349,7 @@
 
         case "key.down": {
           var downHold = node.params.hold === "run" || node.params.hold === "source" ? node.params.hold : "session";
-          acquire(ownerIdFor(run, downHold), "key", node.params.code);
+          acquire(ownerIdFor(run, downHold), "key", node.params.code, run);
           return { next: follow(node.id, "out") };
         }
         case "key.up":
@@ -316,22 +361,24 @@
           var tapOwners = keyOwners.get(tapCode);
           if (tapOwners && tapOwners.size > 0) {
             log("key.tap " + tapCode + " skipped: key is already held", "warn");
-            return { next: follow(node.id, "out") };
+          } else if (inputAllowed(run)) {
+            sdkCall("key.tap " + tapCode, function () { return sdk.key.tap(tapCode); });
           }
-          sdkCall("key.tap " + tapCode, function () { return sdk.key.tap(tapCode); });
           return { next: follow(node.id, "out") };
         }
         case "key.releaseAll":
-          releaseAll();
+          releaseAll({ block: true });
           return { next: follow(node.id, "out") };
 
         case "text.send": {
+          if (!inputAllowed(run)) return { next: follow(node.id, "out") };
           var textValue = evalValue(node.params.text, run);
           sdkCall("text", function () { return sdk.text(String(textValue === null || textValue === undefined ? "" : textValue)); });
           return { next: follow(node.id, "out") };
         }
 
         case "pointer.move": {
+          if (!inputAllowed(run)) return { next: follow(node.id, "out") };
           var dx = clamp(toNumber(evalValue(node.params.dx, run)), -2048, 2048);
           var dy = clamp(toNumber(evalValue(node.params.dy, run)), -2048, 2048);
           sdkCall("pointer.move", function () { return sdk.pointer.move(dx, dy); });
@@ -341,7 +388,7 @@
           var buttonCode = String(node.params.button);
           if (node.params.down) {
             var buttonHold = node.params.hold === "run" || node.params.hold === "source" ? node.params.hold : "session";
-            acquire(ownerIdFor(run, buttonHold), "button", buttonCode);
+            acquire(ownerIdFor(run, buttonHold), "button", buttonCode, run);
           } else {
             if (node.params.scope === "key") releaseAllOwners("button", buttonCode);
             else releaseOwnRunInput(run, "button", buttonCode);
@@ -349,9 +396,10 @@
           return { next: follow(node.id, "out") };
         }
         case "pointer.click":
-          sdkCall("pointer.click", function () { return sdk.pointer.click(node.params.button); });
+          if (inputAllowed(run)) sdkCall("pointer.click", function () { return sdk.pointer.click(node.params.button); });
           return { next: follow(node.id, "out") };
         case "wheel": {
+          if (!inputAllowed(run)) return { next: follow(node.id, "out") };
           var wx = clamp(toNumber(evalValue(node.params.dx, run)), -1200, 1200);
           var wy = clamp(toNumber(evalValue(node.params.dy, run)), -1200, 1200);
           sdkCall("wheel", function () { return sdk.pointer.wheel(wx, wy); });
@@ -492,6 +540,8 @@
         current: first.node,
         currentPort: first.port,
         payload: payload || {},
+        epoch: inputEpoch,
+        startSeq: sourceSeq,
         frames: Object.create(null),
         callStack: [],
         cancelled: false,
@@ -507,6 +557,7 @@
 
     function dispatch(eventType, payload, sourceId) {
       if (stopped) return [];
+      if (sourceId) inputBlocked = false;
       payload = Object.assign({}, payload || {});
       if (sourceId !== undefined && payload.sourceId === undefined) payload.sourceId = sourceId;
       var startedRuns = [];
@@ -527,7 +578,12 @@
       return startedRuns;
     }
 
-    function releaseAll() {
+    function releaseAll(options) {
+      options = options || {};
+      if (options.block) {
+        inputEpoch += 1;
+        inputBlocked = true;
+      }
       keyOwners.clear();
       buttonOwners.clear();
       holdOrder.length = 0;
@@ -539,6 +595,8 @@
     }
 
     function onExternalRelease() {
+      inputEpoch += 1;
+      inputBlocked = true;
       keyOwners.clear();
       buttonOwners.clear();
       holdOrder.length = 0;
@@ -549,7 +607,7 @@
       var revoked = event && Array.isArray(event.revoked) ? event.revoked : [];
       if (!revoked.length) return;
       log("permissions revoked: " + revoked.join(", ") + "; releasing held input", "warn");
-      releaseAll();
+      releaseAll({ block: true });
     }
 
     function startTimers() {

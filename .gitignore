@@ -17,6 +17,8 @@ coverage/
 *.ew2in
 !tests/fixtures/*.w2in
 !tests/fixtures/*.ew2in
+!verification/runtime-check/*.w2in
+!verification/runtime-check/*.ew2in
 
 # Secrets and local configuration
 .env
