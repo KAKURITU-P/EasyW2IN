@@ -12,10 +12,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
 const errors = [];
 
-const REQUIRED = ["index.html", "src/app.js", "styles/app.css", "vendor/noble-ed25519.js", "vendor/noble-ed25519.LICENSE.txt", "LICENSE", "NOTICE", "_headers"];
+const REQUIRED = ["index.html", "src/app.js", "styles/app.css", "vendor/noble-ed25519.js", "vendor/noble-ed25519.LICENSE.txt", "assets/ogp.png", "assets/favicon.svg", "LICENSE", "NOTICE", "_headers"];
 const allowed = (name) =>
   ["index.html", "LICENSE", "NOTICE", "_headers"].includes(name) ||
-  ["src/", "styles/", "vendor/"].some((prefix) => name.startsWith(prefix));
+  ["src/", "styles/", "vendor/", "assets/"].some((prefix) => name.startsWith(prefix));
 
 async function walk(dir) {
   const out = [];
@@ -149,6 +149,28 @@ async function main() {
     if (/^(#|https?:|data:|blob:|mailto:)/.test(target)) continue;
     const clean = target.split(/[?#]/)[0];
     if (!existsSync(path.join(dist, clean))) errors.push(`index.html references a missing file: ${target}`);
+  }
+
+  const publicUrl = "https://easyw2in.kakuritux99a.f5.si/";
+  const canonical = index.match(/rel="canonical" href="([^"]+)"/)?.[1] || "";
+  const ogUrl = index.match(/property="og:url" content="([^"]+)"/)?.[1] || "";
+  const ogImage = index.match(/property="og:image" content="([^"]+)"/)?.[1] || "";
+  if (canonical !== publicUrl) errors.push(`canonical URL is not ${publicUrl}`);
+  if (ogUrl !== publicUrl) errors.push(`og:url is not ${publicUrl}`);
+  if (ogImage !== publicUrl + "assets/ogp.png") errors.push("og:image must point to the public OGP image");
+  if (index.match(/property="og:image:width" content="(\d+)"/)?.[1] !== "1200") errors.push("og:image:width must be 1200");
+  if (index.match(/property="og:image:height" content="(\d+)"/)?.[1] !== "630") errors.push("og:image:height must be 630");
+  for (const required of ["og:title", "og:description", "og:type", "og:site_name", "twitter:card", "twitter:title", "twitter:image"]) {
+    if (!index.includes(`"${required}"`)) errors.push(`index.html is missing ${required}`);
+  }
+  if (!index.includes('rel="icon" href="assets/favicon.svg"')) errors.push("index.html is missing the favicon");
+
+  const png = await readFile(path.join(dist, "assets/ogp.png"));
+  if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") errors.push("assets/ogp.png is not a PNG");
+  else {
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    if (width !== 1200 || height !== 630) errors.push(`assets/ogp.png is ${width}x${height}, expected 1200x630`);
   }
 
   if (!(await readFile(path.join(dist, "LICENSE"), "utf8")).includes("Apache License")) errors.push("LICENSE does not look like Apache-2.0");

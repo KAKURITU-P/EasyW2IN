@@ -19,6 +19,7 @@ const ALLOW = [
   "src",
   "styles",
   "vendor",
+  "assets",
   "LICENSE",
   "NOTICE",
 ];

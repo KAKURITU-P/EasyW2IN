@@ -1,7 +1,7 @@
 const DICT = {
   ja: {
     "app.title": "EasyW2IN",
-    "app.tagline": "つなげて作る、自分だけのInput。",
+    "app.tagline": "W2IN向けビジュアルInput制作ツール",
     "app.prototype": "試作",
     "nav.projects": "プロジェクト",
     "nav.designer": "Designer",
@@ -341,7 +341,7 @@ const DICT = {
   },
   en: {
     "app.title": "EasyW2IN",
-    "app.tagline": "Build your own Input, block by block.",
+    "app.tagline": "Visual W2IN Input Editor",
     "app.prototype": "Prototype",
     "nav.projects": "Projects",
     "nav.designer": "Designer",

@@ -1,22 +1,24 @@
 # EasyW2IN
 
-**つなげて作る、自分だけのInput。**
+W2IN向けビジュアルInput制作ツール（Visual W2IN Input Editor）
+
+公開URL: <https://easyw2in.kakuritux99a.f5.si/>
 
 EasyW2IN は、プログラミング経験が少ない利用者でも、GUI とチェーンプログラミングで独自の W2IN Input を制作できる Web ベースの開発環境です。アカウント不要、専用バックエンド不要で、制作データの処理はブラウザ内で完結します。
 
-開発者: かくりつ（KAKURITU-P）
+開発者: KAKURITU-P
 
 ## 状態
 
-初期開発中の試作です。GitHub Pages 公開と正式 Release は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
+初期開発中の試作です。正式 Release は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
 
 ## 主な機能
 
-- **Project** - IndexedDB による複数プロジェクト管理、プロジェクトファイル（第一候補 `.ew2in`）への入出力
+- **Project** - IndexedDB による複数プロジェクト管理、プロジェクトファイル（`.ew2in`）への入出力。データはブラウザ内で管理する
 - **Designer** - Vertical / Horizontal / Grid / Free コンテナと、Button / Label / Slider / Switch / Text / D-Pad / Touchpad の配置（Joystick / Progress / Image は既存プロジェクトとの互換のため読み込めるが、初期パレットには出さない）
 - **Chains** - イベント駆動のノードエディター。分岐、変数、待機、繰り返し
-- **Preview** - 実際に出力する HTML/CSS/JS を sandbox iframe と模擬 W2IN SDK で実行
-- **Export** - 権限の抽出、アイコン、Ed25519 署名、`.w2in` パッケージ生成と自己検査
+- **Preview** - 実際に出力する HTML/CSS/JS を sandbox iframe と模擬 W2IN SDK で実行。Preview の成功は実 W2IN Runtime への適合を保証しない
+- **Export** - 権限の抽出、アイコン、Ed25519 署名（ブラウザ内で処理）、`.w2in` パッケージ生成と自己検査
 
 ## W2IN 参照
 
