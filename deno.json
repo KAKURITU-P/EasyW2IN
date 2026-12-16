@@ -2,7 +2,10 @@
   "tasks": {
     "test": "deno test --allow-read tests/",
     "fixture": "deno run --allow-read --allow-write tools/build-sample.js",
-    "serve": "python -m http.server 8088"
+    "serve": "python -m http.server 8088",
+    "build:dist": "deno run -A scripts/build-dist.mjs",
+    "validate:dist": "deno run -A scripts/validate-dist.mjs",
+    "check:deploy": "deno task build:dist && deno task validate:dist"
   },
   "lint": {
     "exclude": ["vendor/", "src/runtime/"],

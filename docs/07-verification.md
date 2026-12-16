@@ -270,3 +270,13 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
 - 回帰: **76 tests passed / 0 failed**（`tests/`）。既存の VN Pad、Shortcut Pad、Touchpad、形式 1→2、Export、署名のテストを含む。
 - ブラウザ確認: 新規プロジェクトでスライダー追加 → ガイド表示 → 「?」で再表示 → 自動表示オフで再追加時に非表示 → 再び有効化。Chains でスライダー → 値の変更 → ホイール（Y: イベント値 value）を作成し、`sourceId` を選ぶと型の警告、`value` なら警告なし。Preview でスライダー操作により `wheel(0, 100)` が発生。
 - スクリーンショット: スライダーのガイド（改善後）を取得。イベント値 UI の改善前は内部識別子だけが並ぶ状態で、改善後は上記のラベル付き表示。画像の追加取得はしていない。
+
+## 10. Cloudflare 配信基盤の準備（2026-12-16）
+
+- 公開先は Cloudflare Workers Static Assets の専用オリジン `https://easyw2in.kakuritux99a.f5.si/`（代表者決定）。GitHub Pages は使わない。
+- `dist/` を許可リスト方式で生成する `scripts/build-dist.mjs` と、配布前検査の `scripts/validate-dist.mjs` を追加した。
+- `wrangler.jsonc`（静的アセットのみ、KV / D1 / R2 / Durable Objects なし）と `package.json`（Wrangler `4.173.1` 固定、`build` / `validate` / `dry-run` / `deploy`）を追加した。
+- `_headers` に CSP、`nosniff`、`no-referrer`、Permissions-Policy、`frame-ancestors 'none'`、`no-cache` を設定した。`index.html` の meta CSP と `_headers` の一致を検査する。
+- `dist/` のローカル配信で Projects、Designer、Chains、ガイド、Preview、Export、`.ew2in` の読み込み、署名付き `.w2in` の生成、鍵生成、暗号化バックアップを確認した。外部通信と CSP 違反は無かった。
+- 未実施: Wrangler の dry-run（この環境に Node.js / npm が無い）、`package-lock.json` の生成、バックアップの復元 UI。
+- 詳細: [Cloudflare Workers Static Assets への配信](13-cloudflare-deployment.md)。

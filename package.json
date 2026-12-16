@@ -1,0 +1,19 @@
+{
+  "name": "easyw2in-deploy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Build and deploy tooling for EasyW2IN. The app itself has no npm runtime dependencies.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-dist.mjs",
+    "validate": "node scripts/validate-dist.mjs",
+    "preview": "npm run build && wrangler dev",
+    "dry-run": "npm run build && npm run validate && wrangler deploy --dry-run",
+    "deploy": "npm run build && npm run validate && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

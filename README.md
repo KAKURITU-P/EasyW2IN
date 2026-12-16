@@ -74,6 +74,7 @@ tests/                Deno テスト
 - [コンポーネント設計の再評価](docs/10-component-design-review.md)
 - [入力意味と制作体験の改善](docs/11-input-semantics-and-usability.md)
 - [署名鍵の保存と配信オリジン](docs/12-key-storage-and-origin.md)
+- [Cloudflare Workers Static Assets への配信](docs/13-cloudflare-deployment.md)
 - [W2IN 参照記録](docs/w2in-reference.md)
 
 ## セキュリティ
