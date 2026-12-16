@@ -5,6 +5,7 @@ import {
   KEY_NAMES,
   NODE_CATEGORIES,
   NODE_DEFS,
+  NODE_HELP,
   PORT_LABELS,
   autoLayoutGraph,
   chainNodeHeight,
@@ -22,7 +23,7 @@ import {
   CHAIN_PORT_SPACING,
 } from "../core/chain-model.js";
 import { collectComponentOptions } from "../core/layout.js";
-import { componentSupportsEvent, eventsForComponent } from "../core/component-events.js";
+import { componentProvidesValue, componentSupportsEvent, describeEventValue, eventsForComponent, valueTypeLabel } from "../core/component-events.js";
 import { findNode } from "../core/tree.js";
 import { newId } from "../core/ids.js";
 import { clamp } from "../core/util.js";
@@ -402,6 +403,8 @@ export function mount(container, ctx) {
         button(t("chains.deleteNode"), deleteSelection, "danger"),
       ),
     );
+    const help = NODE_HELP[node.type];
+    if (help) inspector.append(el("p", { class: "node-help", text: help[getLanguage()] || help.en }));
     for (const field of def.fields) {
       if (field.showIf) {
         const current = node.params?.[field.showIf.field];
@@ -461,6 +464,7 @@ export function mount(container, ctx) {
           ? el("ul", { class: "warning-list" }, ...result.warnings.map((message) => el("li", { text: message })))
           : null,
       ),
+      el("p", { class: "muted small", text: t("chains.validationNote") }),
       el("div", { class: "row-actions" },
         button(t("chains.validate"), () => {
           validation = validateChainGraph(project.chains, project.designer.root);
@@ -538,7 +542,7 @@ export function mount(container, ctx) {
       case "number":
         return numberInput(value, set, { min: 0, max: 3600000 });
       case "value":
-        return valueEditor(value || valueRef(), set, { asText: field.key === "text", fields: payloadFieldsFor(node) });
+        return valueEditor(value || valueRef(), set, { asText: field.key === "text", values: eventValueOptionsFor(node) });
       case "select":
         return selectInput(
           (field.options || []).map((item) => (typeof item === "string"
@@ -561,10 +565,10 @@ export function mount(container, ctx) {
     }
   }
 
-  function payloadFieldsFor(node) {
+  function eventValueOptionsFor(node) {
     const seen = new Set();
     const queue = [node.id];
-    const events = new Set();
+    const events = [];
     while (queue.length) {
       const id = queue.pop();
       if (seen.has(id)) continue;
@@ -573,24 +577,49 @@ export function mount(container, ctx) {
         if (edge.to.node !== id) continue;
         const from = project.chains.nodes.find((item) => item.id === edge.from.node);
         if (!from) continue;
-        if (from.type === "event") {
-          if (from.params?.event) events.add(from.params.event);
-        } else {
+        if (from.type === "event") events.push(from);
+        else {
           queue.push(from.id);
+          if (from.type === "group.start") {
+            for (const caller of project.chains.nodes) {
+              if (caller.type === "call" && caller.params?.group === from.params?.name) queue.push(caller.id);
+            }
+          }
         }
       }
     }
-    if (!events.size) return EVENT_PAYLOAD_FIELDS;
-    const fields = new Set(["sourceId"]);
-    for (const event of events) {
-      for (const field of EVENT_TYPES[event]?.payload || []) fields.add(field);
+    const map = new Map();
+    const add = (field, info) => {
+      if (!map.has(field)) map.set(field, { field, types: new Set(), labels: new Set(), descriptions: new Set() });
+      const entry = map.get(field);
+      entry.types.add(info.type);
+      entry.labels.add(info.label?.[getLanguage()] || info.label?.en || field);
+      if (info.description) entry.descriptions.add(info.description[getLanguage()] || info.description.en);
+    };
+    if (!events.length) {
+      for (const field of EVENT_PAYLOAD_FIELDS) add(field, describeEventValue(null, null, field));
+    } else {
+      for (const eventNode of events) {
+        const event = eventNode.params?.event;
+        const source = eventNode.params?.sourceId ? findNode(project.designer.root, eventNode.params.sourceId) : null;
+        for (const field of EVENT_TYPES[event]?.payload || []) {
+          if (source && !componentProvidesValue(source.type, event, field)) continue;
+          add(field, describeEventValue(source?.type || null, event, field));
+        }
+      }
     }
-    return [...fields];
+    return [...map.values()].map((entry) => ({
+      field: entry.field,
+      types: [...entry.types],
+      labels: [...entry.labels],
+      descriptions: [...entry.descriptions].filter(Boolean),
+    }));
   }
 
-  function valueEditor(inputRef, set, { asText = false, fields = EVENT_PAYLOAD_FIELDS } = {}) {
+  function valueEditor(inputRef, set, { asText = false, values = [] } = {}) {
     const ref = typeof inputRef === "object" && inputRef !== null ? inputRef : { mode: "literal", value: inputRef };
     const mode = ref.mode || "literal";
+    const fallbackField = values[0]?.field || "sourceId";
     const wrap = el("div", { class: "value-editor" });
     wrap.append(
       selectInput(
@@ -601,7 +630,7 @@ export function mount(container, ctx) {
         ],
         mode,
         (nextMode) => {
-          if (nextMode === "event") set(valueRef("event", ref.path || EVENT_PAYLOAD_FIELDS[0]));
+          if (nextMode === "event") set(valueRef("event", ref.path || fallbackField));
           else if (nextMode === "variable") set(valueRef("variable", ref.name || "var1"));
           else set(valueRef("literal", typeof ref.value === "number" ? ref.value : ""));
         },
@@ -613,7 +642,23 @@ export function mount(container, ctx) {
         set(valueRef("literal", !asText && text.trim() !== "" && Number.isFinite(number) ? number : text));
       }));
     } else if (mode === "event") {
-      wrap.append(selectInput(fields, ref.path || fields[0], (path) => set(valueRef("event", path))));
+      const options = values.map((entry) => ({
+        value: entry.field,
+        label: `${entry.labels.join(" / ") || entry.field}（${entry.field}・${entry.types.length === 1 ? valueTypeLabel(entry.types[0], getLanguage()) : t("chains.mixedType")}）`,
+      }));
+      if (ref.path && !options.some((option) => option.value === ref.path)) {
+        options.unshift({ value: ref.path, label: `${ref.path}（${t("chains.missingValue")}）` });
+      }
+      wrap.append(selectInput(options, ref.path || fallbackField, (path) => set(valueRef("event", path))));
+      const selected = values.find((entry) => entry.field === ref.path);
+      if (selected) {
+        wrap.append(el("p", { class: "field-help" },
+          el("span", { text: selected.descriptions[0] || "" }),
+          selected.types.length > 1
+            ? el("span", { class: "muted", text: ` ${t("chains.typeVaries", { types: selected.types.map((type) => valueTypeLabel(type, getLanguage())).join(" / ") })}` })
+            : null,
+        ));
+      }
     } else {
       wrap.append(textInput(ref.name || "var1", (name) => set(valueRef("variable", name)), "var1"));
     }

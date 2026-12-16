@@ -1,5 +1,5 @@
 import { newId } from "./ids.js";
-import { componentSupportsEvent } from "./component-events.js";
+import { componentProvidesValue, componentSupportsEvent, describeEventValue } from "./component-events.js";
 
 export const EVENT_TYPES = {
   press: { ja: "押下", en: "Press", payload: ["sourceId", "direction", "x", "y"] },
@@ -154,8 +154,8 @@ export const NODE_DEFS = {
     inputs: ["in"],
     outputs: ["out"],
     fields: [
-      { key: "dx", type: "value", default: valueRef("literal", 0) },
-      { key: "dy", type: "value", default: valueRef("literal", 0) },
+      { key: "dx", type: "value", valueType: "number", default: valueRef("literal", 0) },
+      { key: "dy", type: "value", valueType: "number", default: valueRef("literal", 0) },
     ],
   },
   "pointer.button": {
@@ -202,8 +202,8 @@ export const NODE_DEFS = {
     inputs: ["in"],
     outputs: ["out"],
     fields: [
-      { key: "dx", type: "value", default: valueRef("literal", 0) },
-      { key: "dy", type: "value", default: valueRef("literal", 120) },
+      { key: "dx", type: "value", valueType: "number", default: valueRef("literal", 0) },
+      { key: "dy", type: "value", valueType: "number", default: valueRef("literal", 120) },
     ],
   },
   wait: {
@@ -211,7 +211,7 @@ export const NODE_DEFS = {
     title: { ja: "待機", en: "Wait" },
     inputs: ["in"],
     outputs: ["out"],
-    fields: [{ key: "ms", type: "value", default: valueRef("literal", 200) }],
+    fields: [{ key: "ms", type: "value", valueType: "number", default: valueRef("literal", 200) }],
   },
   setVar: {
     category: "variable",
@@ -239,7 +239,7 @@ export const NODE_DEFS = {
     title: { ja: "繰り返し", en: "Repeat" },
     inputs: ["in", "loop"],
     outputs: ["body", "done"],
-    fields: [{ key: "count", type: "value", default: valueRef("literal", 3) }],
+    fields: [{ key: "count", type: "value", valueType: "number", default: valueRef("literal", 3) }],
   },
   log: {
     category: "action",
@@ -411,6 +411,88 @@ export function validateChainGraph(chains, designerRoot = null) {
   }
   for (const name of groupNames) {
     if (!calledGroups.has(name)) warnings.push(`common chain is never called: ${name}`);
+  }
+
+  // Value references: check that an upstream event provides the field and that
+  // its type fits numeric action fields. These are warnings, not errors, so an
+  // existing project keeps loading and exporting.
+  const incoming = new Map(nodes.map((node) => [node.id, []]));
+  for (const edge of connections) {
+    if (byId.has(edge.to?.node) && byId.has(edge.from?.node)) incoming.get(edge.to.node).push(edge.from.node);
+  }
+  const sourceType = (eventNode) =>
+    eventNode.params?.sourceId ? componentTypes.get(eventNode.params.sourceId) || null : null;
+  const upstreamEvents = (nodeId) => {
+    const found = new Map();
+    const seen = new Set();
+    const queue = [nodeId];
+    while (queue.length) {
+      const id = queue.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const fromId of incoming.get(id) || []) {
+        const from = byId.get(fromId);
+        if (!from) continue;
+        if (from.type === "event") found.set(from.id, from);
+        else {
+          queue.push(from.id);
+          if (from.type === "group.start") {
+            for (const caller of nodes) {
+              if (caller.type === "call" && caller.params?.group === from.params?.name) queue.push(caller.id);
+            }
+          }
+        }
+      }
+    }
+    return [...found.values()];
+  };
+  const numeric = (value) => typeof value === "number" ? Number.isFinite(value) : typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value));
+  for (const node of nodes) {
+    const def = NODE_DEFS[node.type];
+    if (!def) continue;
+    for (const field of def.fields || []) {
+      if (field.type !== "value") continue;
+      const ref = node.params?.[field.key];
+      if (!ref || typeof ref !== "object") continue;
+      const expected = field.valueType || "any";
+      const where = `${def.title.en} (${node.id})`;
+      if (ref.mode === "literal") {
+        if (expected === "number" && !numeric(ref.value)) {
+          warnings.push(`${where}: ${field.key} expects a number, but the literal is ${JSON.stringify(ref.value)}`);
+        }
+        continue;
+      }
+      if (ref.mode !== "event") continue; // a variable is only known at runtime
+      const events = upstreamEvents(node.id);
+      if (!events.length) continue;
+      let provided = 0;
+      const types = new Set();
+      const missing = [];
+      for (const eventNode of events) {
+        const eventType = eventNode.params?.event;
+        const source = sourceType(eventNode);
+        const payload = EVENT_TYPES[eventType]?.payload || [];
+        if (!payload.includes(ref.path) || (source && !componentProvidesValue(source, eventType, ref.path))) {
+          missing.push(eventType || eventNode.id);
+          continue;
+        }
+        provided += 1;
+        types.add(describeEventValue(source, eventType, ref.path).type);
+      }
+      if (provided === 0) {
+        warnings.push(`${where}: ${field.key} reads "${ref.path}", which no upstream event provides`);
+        continue;
+      }
+      if (missing.length) warnings.push(`${where}: ${field.key} reads "${ref.path}", which is missing on ${missing.join(", ")}`);
+      if (expected === "number") {
+        const known = [...types].filter((type) => type !== "dynamic" && type !== "unknown");
+        if (known.length && known.every((type) => type !== "number")) {
+          warnings.push(`${where}: ${field.key} expects a number, but "${ref.path}" is ${known.join(" / ")}`);
+        } else if (known.some((type) => type !== "number") || types.has("dynamic") || types.has("unknown") || missing.length) {
+          warnings.push(`${where}: ${field.key} expects a number; "${ref.path}" may not be a number on every path`);
+        }
+      }
+    }
   }
   return { errors, warnings };
 }
@@ -593,3 +675,76 @@ export function findFreePosition(nodes, desiredX, desiredY, width = CHAIN_NODE_W
   }
   return { x: startX, y: startY };
 }
+
+/** One short explanation per chain node, shown in the Chains inspector. */
+export const NODE_HELP = {
+  event: {
+    ja: "部品のイベントが起きたときにチェーンを開始します。「方向」を指定すると、その方向のイベントだけに絞れます。",
+    en: "Starts the chain when a component event happens. Set Direction to narrow it to one direction.",
+  },
+  "key.down": {
+    ja: "キーの保持を開始します。保持の既定は「操作が終わるまで」で、指を離すと解放されます。",
+    en: "Starts holding a key. By default the hold ends when the gesture ends.",
+  },
+  "key.up": {
+    ja: "指定した範囲のキー保持を解放します。「このチェーンが保持した分」は他の操作の保持を消しません。",
+    en: "Releases a chosen range of key holds. The default releases only what this chain holds.",
+  },
+  "key.tap": {
+    ja: "短い押下と解放を送ります。同じキーが既に保持されている場合は送りません。",
+    en: "Sends a short press and release. It is skipped while the same key is already held.",
+  },
+  "key.releaseAll": {
+    ja: "すべてのキーとポインタボタンを解放します。操作のキャンセルではなく、セッション全体の緊急停止用です。",
+    en: "Releases every key and pointer button. Use it as an emergency stop, not for a normal cancel.",
+  },
+  "text.send": {
+    ja: "指定した文字列を送信します。イベント値を選ぶと、その時点の値を送れます。",
+    en: "Sends the given text. Choose an event value to send the value of the moment.",
+  },
+  "pointer.move": {
+    ja: "ポインタを相対移動します。X・Y は絶対座標ではなく、現在位置からの移動量です。",
+    en: "Moves the pointer relatively. X and Y are deltas from the current position, not absolute coordinates.",
+  },
+  "pointer.button": {
+    ja: "ポインタボタンの保持を開始、または解放します。解放範囲はキーと同様に選べます。",
+    en: "Starts or releases a pointer button hold. The release scope works like the key release scope.",
+  },
+  "pointer.click": {
+    ja: "ポインタボタンを 1 回クリックします。保持や移動は行いません。",
+    en: "Clicks a pointer button once. It does not hold or move the pointer.",
+  },
+  wheel: {
+    ja: "ホイールを回します。X・Y はスクロール量で、正の Y は下方向です。",
+    en: "Turns the wheel. X and Y are scroll amounts; positive Y scrolls down.",
+  },
+  wait: {
+    ja: "指定時間だけチェーンの実行を中断します。待機中の操作終了や緊急解放は別に処理されます。",
+    en: "Pauses this chain for the given time. Gesture end and emergency release are handled separately.",
+  },
+  setVar: {
+    ja: "変数に値を保存します。変数はセッション内だけで、再読み込みすると消えます。",
+    en: "Stores a value in a variable. Variables live for the session only.",
+  },
+  if: {
+    ja: "2 つの値を比較し、真と偽で次のノードを分けます。文字列と数値の比較は数値に変換できる場合だけ数値として扱います。",
+    en: "Compares two values and follows the true or false port. Numeric-looking strings are compared as numbers.",
+  },
+  repeat: {
+    ja: "本体を指定回数繰り返します。本体の末尾から loop へ戻す接続が必要です。",
+    en: "Repeats the body. Connect the end of the body back to loop.",
+  },
+  log: {
+    ja: "メッセージを実行ログに記録します。入力は送りません。",
+    en: "Writes a message to the runtime log. It sends no input.",
+  },
+  "group.start": {
+    ja: "共通チェーンの入口です。複数のイベントから同じ処理を呼び出せます。",
+    en: "Entry point of a common chain so several events can reuse it.",
+  },
+  call: {
+    ja: "共通チェーンを呼び出し、終わると元のチェーンへ戻ります。",
+    en: "Calls a common chain and returns to this chain when it ends.",
+  },
+};
+

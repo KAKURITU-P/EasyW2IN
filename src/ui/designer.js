@@ -13,6 +13,7 @@ import { duplicateNode, findNode, findParent, insertChild, removeNode } from "..
 import { eventsForComponent } from "../core/component-events.js";
 import { clamp } from "../core/util.js";
 import { requestFocus, takeFocus } from "./navigation.js";
+import { maybeShowComponentGuide, openComponentGuide } from "./guide.js";
 import {
   button,
   colorInput,
@@ -96,6 +97,7 @@ export function mount(container, ctx) {
       const target = findNode(next.designer.root, parent.id);
       insertChild(target, node);
     });
+    maybeShowComponentGuide(type);
   }
 
   function deleteSelected() {
@@ -218,6 +220,13 @@ export function mount(container, ctx) {
     inspector.append(
       el("div", { class: "inspector-head" },
         el("span", { class: `type-pill type-${node.type}`, text: TYPE_LABELS[node.type]?.[getLanguage()] || node.type }),
+        el("button", {
+          type: "button",
+          class: "icon-button",
+          title: t("guide.open"),
+          "aria-label": t("guide.open"),
+          onclick: () => openComponentGuide(node.type, { force: true }),
+        }, "?"),
         el("code", { class: "node-id", text: node.id }),
       ),
       labeled(t("common.name"), textInput(node.name, (value) => updateNode("Rename node", (target) => { target.name = value; }))),
@@ -283,8 +292,29 @@ export function mount(container, ctx) {
     if (["vertical", "horizontal", "grid"].includes(node.type)) {
       styleSection.append(
         el("div", { class: "field-row" },
-          labeled(t("designer.align"), selectInput(["stretch", "flex-start", "center", "flex-end"], node.style.align, (value) => updateNode("Align", (target) => { target.style.align = value; }))),
-          labeled(t("designer.justify"), selectInput(["flex-start", "center", "flex-end", "space-between", "space-around"], node.style.justify, (value) => updateNode("Justify", (target) => { target.style.justify = value; }))),
+          labeled(t("designer.align"),
+            selectInput(
+              [
+                { value: "stretch", label: t("designer.alignOption.stretch") },
+                { value: "flex-start", label: t("designer.alignOption.start") },
+                { value: "center", label: t("designer.alignOption.center") },
+                { value: "flex-end", label: t("designer.alignOption.end") },
+              ],
+              node.style.align,
+              (value) => updateNode("Align", (target) => { target.style.align = value; }),
+            )),
+          labeled(t("designer.justify"),
+            selectInput(
+              [
+                { value: "flex-start", label: t("designer.justifyOption.start") },
+                { value: "center", label: t("designer.justifyOption.center") },
+                { value: "flex-end", label: t("designer.justifyOption.end") },
+                { value: "space-between", label: t("designer.justifyOption.between") },
+                { value: "space-around", label: t("designer.justifyOption.around") },
+              ],
+              node.style.justify,
+              (value) => updateNode("Justify", (target) => { target.style.justify = value; }),
+            )),
         ),
       );
     }
@@ -338,7 +368,15 @@ export function mount(container, ctx) {
         break;
       case "label":
         add(t("chains.text"), textInput(node.props.text, (value) => update("Label text", (props) => { props.text = value; })));
-        add(t("designer.align"), selectInput(["left", "center", "right"], node.props.align || "left", (value) => update("Label align", (props) => { props.align = value; })));
+        add(t("designer.align"), selectInput(
+          [
+            { value: "left", label: t("designer.textAlign.left") },
+            { value: "center", label: t("designer.textAlign.center") },
+            { value: "right", label: t("designer.textAlign.right") },
+          ],
+          node.props.align || "left",
+          (value) => update("Label align", (props) => { props.align = value; }),
+        ));
         break;
       case "slider":
         fields.push(el("div", { class: "field-row" },
@@ -371,7 +409,15 @@ export function mount(container, ctx) {
         const assetOptions = [{ value: "", label: t("common.none") }, ...Object.values(project.assets).map((asset) => ({ value: asset.id, label: asset.name }))];
         add(t("export.icon"), selectInput(assetOptions, node.props.assetId || "", (value) => update("Image asset", (props) => { props.assetId = value || null; })));
         add(t("designer.alt"), textInput(node.props.alt, (value) => update("Image alt", (props) => { props.alt = value; })));
-        add(t("designer.fit"), selectInput(["contain", "cover", "fill"], node.props.fit || "contain", (value) => update("Image fit", (props) => { props.fit = value; })));
+        add(t("designer.fit"), selectInput(
+          [
+            { value: "contain", label: t("designer.imageFit.contain") },
+            { value: "cover", label: t("designer.imageFit.cover") },
+            { value: "fill", label: t("designer.imageFit.fill") },
+          ],
+          node.props.fit || "contain",
+          (value) => update("Image fit", (props) => { props.fit = value; }),
+        ));
         break;
       }
       default:
