@@ -279,7 +279,7 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
 - `_headers` に CSP、`nosniff`、`no-referrer`、Permissions-Policy、`frame-ancestors 'none'`、`no-cache` を設定した。`index.html` の meta CSP と `_headers` の一致を検査する。
 - Preview ホスト（`/src/ui/preview-host.html` と拡張子省略時）だけは、`! Content-Security-Policy` と `! X-Frame-Options` で全体設定を解除し、`frame-ancestors 'self'`・`script-src 'unsafe-inline'` の専用 CSP にする。`allow-same-origin` は追加しない。
 - HTTP ヘッダーを適用したローカル配信で、Preview の動作、SDK ログ、親 DOM / IndexedDB / localStorage へのアクセスが `SecurityError` になること、外部通信が無いことを確認した。
-- `.github/workflows/deploy-check.yml` を追加。Node 22 で依存解決、`npm run build`、`npm run validate`、`npm run dry-run` を実行し、ロックファイルが無い場合は artifact として保存する。
+- `.github/workflows/deploy-check.yml` を追加。Node 22 で `npm ci`、`npm run build`、`npm run validate`、`npm run dry-run` を実行する。`package-lock.json` は Actions の artifact から取得してコミットした。
 - `dist/` のローカル配信で Projects、Designer、Chains、ガイド、Preview、Export、`.ew2in` の読み込み、署名付き `.w2in` の生成、鍵生成、暗号化バックアップを確認した。外部通信と CSP 違反は無かった。
-- 未実施: Wrangler の dry-run と `package-lock.json` の生成（この環境に Node.js / npm が無い。`.github/workflows/deploy-check.yml` で実行する）。復元 UI は非表示のファイル入力を DOM に再接続して確認した。
+- 未実施: Wrangler の dry-run のローカル実行（この環境に Node.js / npm が無い）。Actions の deploy-check では成功済み。復元 UI は非表示のファイル入力を DOM に再接続して確認した。
 - 詳細: [Cloudflare Workers Static Assets への配信](13-cloudflare-deployment.md)。

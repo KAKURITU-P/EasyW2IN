@@ -106,12 +106,12 @@ dist/
 
 実行順序:
 
-1. `npm ci`（ロックファイルがある場合）または `npm install`
+1. `npm ci`
 2. `npm run build`
 3. `npm run validate`
 4. `npm run deploy`（内部で 2〜3 を再実行し、`wrangler deploy`）
 
-**ロックファイル**: この作業環境には Node.js / npm が無いため、`package-lock.json` はまだコミットされていない。`.github/workflows/deploy-check.yml` が Node 22 で依存を解決し、存在しない場合は生成した `package-lock.json` を artifact として保存する。初回の Actions 実行後に artifact を取得してコミットし、以後は `npm ci` を使う。Wrangler のバージョンは `package.json` で固定済み。
+**ロックファイル**: `package-lock.json`（lockfileVersion 3、137 パッケージ）をコミット済み。`wrangler` は `4.173.1`、すべて `registry.npmjs.org` から取得し、integrity を持つ。以後は `npm ci` を使う。Actions 上で `npm ci` → `npm run build` → `npm run validate` → `npm run dry-run` が実行される。
 
 ## 5. ローカル検証の結果
 
@@ -199,8 +199,7 @@ Cloudflare の Git 連携は、初期状態では GitHub の既定ブランチ�
 
 ## 9. 残存課題
 
-- `package-lock.json` の生成とコミット（Actions の artifact から）。
-- Wrangler の dry-run（Node 環境または Actions）。
+- Wrangler の dry-run: Actions の deploy-check で成功したことを代表者が確認済み（このローカル環境では Node.js / npm が無いため未実行）。
 - Cloudflare 実環境（`wrangler dev` またはデプロイ後）での `_headers` 適用確認。特に Preview 用パスの解除と、拡張子省略時の挙動。
 - 復元の通常クリック操作（ネイティブのファイル選択）の人手確認。
 - 実 W2IN Box での検証（別途、代表者の許可が必要）。
