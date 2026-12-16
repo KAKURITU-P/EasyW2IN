@@ -12,7 +12,7 @@
 deno task test
 ```
 
-結果: **65 tests passed / 0 failed**（`tests/`、約 4 秒）。
+結果: **66 tests passed / 0 failed**（`tests/`、約 4 秒）。
 
 | ファイル | 件数 | 内容 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ deno task test
 | `tests/chain-layout.test.js` | 3 | 階層レイアウトの非重複、循環ノードの配置、空き位置の探索 |
 | `tests/component-bindings.test.js` | 1 | ダブルタップ遅延の判定 |
 | `tests/component-events.test.js` | 1 | コンポーネント・イベント対応表と実行時 bindings の一致 |
-| `tests/chain-runtime.test.js` | 24 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、`key.up` の範囲、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、方向フィルタ、所有者 ID の完全一致、操作終了後の遅延保持の拒否、緊急解放、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
+| `tests/chain-runtime.test.js` | 25 | 入力所有（session/source/run）、press/release の別 Run、複数所有者、`key.up` の範囲、tap 競合、キャンセル、権限剥奪、ポインタ、イベント値のテキスト送信、方向フィルタ、所有者 ID の完全一致、操作終了後の遅延保持の拒否、全解放後の遅延保持の拒否、緊急解放、タイマー独立、非表示・再開、分岐、繰り返し、共通チェーン、ステップ上限 |
 | `tests/verification-artifacts.test.js` | 6 | 実 Runtime 検証用の 3 プロジェクトの読み込み・厳密検証、3 パッケージの整合性・ID・権限 |
 
 補足: ステップ上限テストは意図的に無限ループを作り、100,000 ステップで Run が停止することを確認する（約 3 秒）。
@@ -234,11 +234,12 @@ python tools\validate_manifest_schema.py dist\easyw2in-demo-signed.w2in --schema
 
 ### 8.3 修正前後の回帰
 
-`72b0728` のスナップショットに新しいテストを適用すると **5 件が失敗**し、修正後は同じテストが通る。
+`72b0728` のスナップショットに新しいテストを適用すると **6 件が失敗**し、修正後は同じテストが通る。
 
 - run_1 と run_10 の所有者識別
 - source の所有者識別（btn1 / btn10）
 - 操作終了後の source キー保持の拒否
+- 全解放後の source キー保持の拒否
 - 操作終了後のポインタボタン保持の拒否
 - 緊急解放後の待機 Run の入力拒否
 

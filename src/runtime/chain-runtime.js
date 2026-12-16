@@ -584,6 +584,21 @@
         inputEpoch += 1;
         inputBlocked = true;
       }
+      // A full release also ends every gesture hold; a waiting chain must not
+      // re-acquire a source hold for a gesture that is already over.
+      runs.forEach(function (active) {
+        var sourceId = active.payload && active.payload.sourceId;
+        if (sourceId) {
+          sourceSeq += 1;
+          endedSources.set("source:" + sourceId, sourceSeq);
+        }
+      });
+      holdOrder.forEach(function (entry) {
+        if (String(entry.owner).indexOf("source:") === 0) {
+          sourceSeq += 1;
+          endedSources.set(entry.owner, sourceSeq);
+        }
+      });
       keyOwners.clear();
       buttonOwners.clear();
       holdOrder.length = 0;

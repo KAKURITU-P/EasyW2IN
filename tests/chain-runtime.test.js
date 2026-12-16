@@ -488,6 +488,23 @@ Deno.test("a source hold acquired after the gesture ended is refused", async () 
   runtime.stop();
 });
 
+Deno.test("a full release also ends source holds for waiting runs", async () => {
+  const sdk = makeSdk();
+  const runtime = makeRuntime(chain(
+    [
+      node("ev", "event", { event: "press" }),
+      node("wait", "wait", { ms: { mode: "literal", value: 100 } }),
+      node("down", "key.down", { code: "A", hold: "source" }),
+    ],
+    [edge("ev", "out", "wait"), edge("wait", "out", "down")],
+  ), sdk);
+  runtime.dispatch("press", {}, "btn1");
+  runtime.releaseAll();
+  await sleep(200);
+  equal(sdk.calls.down.length, 0, "no key down after a full release");
+  runtime.stop();
+});
+
 Deno.test("a pointer button hold after the gesture ended is refused", async () => {
   const sdk = makeSdk();
   const runtime = makeRuntime(chain(
