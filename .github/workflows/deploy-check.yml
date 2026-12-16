@@ -1,0 +1,42 @@
+name: deploy-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        id: install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          else
+            npm install
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the generated lockfile
+        if: steps.install.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock
+          path: package-lock.json
+          retention-days: 14
+      - name: Build static assets
+        run: npm run build
+      - name: Validate static assets
+        run: npm run validate
+      - name: Wrangler dry-run
+        run: npm run dry-run

@@ -78,6 +78,9 @@ dist/
 | Cache-Control | `no-cache`。ファイル名にハッシュが無いため、長いキャッシュは更新を取り逃す。将来、ハッシュ付き資産にだけ長いキャッシュを付ける |
 
 - `index.html` の meta CSP は `_headers` の CSP から `frame-ancestors` を除いたものと一致させ、`validate-dist.mjs` で差分を検査する。
+- `/src/ui/preview-host.html`（および拡張子省略時の `/src/ui/preview-host`）だけは、`_headers` の後続ブロックで `! Content-Security-Policy` と `! X-Frame-Options` により全体設定を解除し、Preview 専用の CSP を設定する。理由: この文書は iframe に埋め込まれ、インライン script を実行するため、`frame-ancestors 'none'` / `X-Frame-Options: DENY` / `script-src 'self'` のままでは動かない。専用 CSP は `frame-ancestors 'self'`、`script-src 'unsafe-inline'`、`connect-src 'none'` とし、`allow-same-origin` は追加しない。親の sandbox（`allow-scripts` のみ）による隔離は変わらない。
+- ヘッダーの解除・再設定は Cloudflare の仕様（同一パスに一致する全ルールを適用し、`! Header-Name` で解除、同名は上書き）に従う。`validate-dist.mjs` は `_headers` を同じ規則で解決し、Preview 用パスで全体 CSP が残っていないこと、`X-Frame-Options` が消えていること、Preview の meta CSP と一致することを検査する。
+- `wrangler.jsonc` の `assets.html_handling` は既定のままにし、`/src/ui/preview-host` にも同じヘッダーを用意して、拡張子省略やリダイレクト時にも適用されるようにする。
 - Preview の内側の文書は独自の CSP（`default-src 'none'`）を持ち、親の CSP を弱めない。`sandbox="allow-scripts"`（`allow-same-origin` なし）で親の DOM・IndexedDB・鍵へアクセスできない。
 - Cloudflare の自動 script 挿入（Web Analytics の自動注入など）は有効にしない。Rocket Loader などの最適化も、署名鍵を扱うページでは使わない。ダッシュボード側で有効化しない運用とする。
 
@@ -108,21 +111,33 @@ dist/
 3. `npm run validate`
 4. `npm run deploy`（内部で 2〜3 を再実行し、`wrangler deploy`）
 
-**ロックファイル**: この作業環境には Node.js / npm が無いため、`package-lock.json` を生成できなかった。Node 環境で一度 `npm install` を実行し、生成された `package-lock.json` をコミットする必要がある。それまでは `npm install` が毎回依存を解決するため、再現性は完全ではない。
+**ロックファイル**: この作業環境には Node.js / npm が無いため、`package-lock.json` はまだコミットされていない。`.github/workflows/deploy-check.yml` が Node 22 で依存を解決し、存在しない場合は生成した `package-lock.json` を artifact として保存する。初回の Actions 実行後に artifact を取得してコミットし、以後は `npm ci` を使う。Wrangler のバージョンは `package.json` で固定済み。
 
 ## 5. ローカル検証の結果
 
+### 5.1 検証の区別
+
+- **meta CSP のみ**: 通常の静的サーバーで `dist/` を配信した場合。`index.html` の meta CSP は効くが、`_headers` の HTTP ヘッダー（`frame-ancestors`、`X-Frame-Options`、Permissions-Policy など）は適用されない。
+- **HTTP ヘッダー適用**: `_headers` を Cloudflare と同じ規則（一致する全ブロックを適用、`!` で解除、同名は上書き）で解決してレスポンスに付けるローカルサーバーで `dist/` を配信した場合。今回の最終確認はこちらで行った。
+
+### 5.2 結果
+
 - `deno task build:dist`: 成功。`dist/` に許可リストのファイルだけを生成。
-- `deno task validate:dist`: 成功。許可リスト、必須ファイル、絶対ローカルパス・秘密鍵マーカーなし、CSP の一致、index.html の参照先、LICENSE / NOTICE を確認。
-- `dist/` をローカル HTTP サーバーで配信して確認:
-  - Projects、Designer、Chains、コンポーネントガイド、Preview、Export が動作。
-  - `verification/runtime-check/vn-pad.ew2in` を UI から読み込み、Designer と Preview で動作（`key.tap("ENTER")`）。Export でパッケージ生成。
-  - このオリジンで検証用の新しい鍵を生成し、署名付き `.w2in` を生成。`signature.verify` が成功。
-  - 暗号化バックアップをダウンロード。JSON は `easyw2in-key-backup`、PBKDF2-SHA256 + AES-256-GCM で、seed の平文を含まない。
-  - バックアップからの**復元 UI は未完了**。復元ボタンがネイティブのファイル選択を開き、この自動化環境からは非表示のファイル入力を操作できなかった。
-  - console の CSP 違反・エラーなし。このタブの 34 リクエストに外部オリジンへの通信は無かった。
-- `deno task test`: 77 passed / 0 failed（本変更前の最終実行）。本変更後にも再実行する。
-- Wrangler の dry-run は **未実施**。この環境に Node.js / npm / Wrangler が無いため。`npm run dry-run` を Node 環境で実行する必要がある。
+- `deno task validate:dist`: 成功。許可リスト、必須ファイル、絶対ローカルパス・秘密鍵マーカーなし、全体 CSP と Preview 用 CSP の解決結果、index.html と preview-host.html の meta CSP の一致、LICENSE / NOTICE を確認。
+- HTTP ヘッダー適用サーバー（Chromium）:
+  - EasyW2IN 本体が起動。Projects、Designer、Chains、ガイド、Preview、Export が動作。
+  - `verification/runtime-check/vn-pad.ew2in` を UI から読み込み、Preview で「次へ」→ `key.tap("ENTER") → ok`、SDK ログ表示。
+  - Preview の内側フレームから `window.parent.document`、`indexedDB.open`、`localStorage` を試すとすべて `SecurityError`。
+  - 外部オリジンへの通信なし。console の CSP 違反・エラーなし。Preview は 3 フレーム構成（本体 / preview-host / 生成 Input）。
+  - このオリジンで検証用の鍵を生成し、署名付き `.w2in` を生成。`signature.verify` 成功。
+  - 暗号化バックアップをダウンロードし、同じバックアップから復元。UI に「署名鍵を復元しました。」と表示され、指紋が一致。バックアップは PBKDF2-SHA256 + AES-256-GCM で seed の平文を含まない。
+  - LICENSE・NOTICE は `dist/` に含まれ、HTTP で取得できる。
+- `deno task test`: **77 passed / 0 failed**、`deno lint`: clean。
+- **Wrangler の dry-run は未実施**。この環境に Node.js / npm / Wrangler が無いため。`deploy-check.yml` の Actions 実行、または Node 環境での `npm run dry-run` が必要。
+
+### 5.3 復元 UI の注意
+
+復元ボタンはネイティブのファイル選択を開く。自動化環境では非表示のファイル入力を直接操作できないため、検証時は入力要素を DOM に再接続してからバックアップ JSON を渡した。アプリの復元処理自体は動作したが、通常のクリックからファイル選択までの操作は人手での確認が必要。
 
 ## 6. 署名鍵と保存データ
 
@@ -153,6 +168,21 @@ dist/
 
 ## 7. 公開承認後の production 反映
 
+### 7.1 初回接続の安全手順
+
+Cloudflare の Git 連携は、初期状態では GitHub の既定ブランチ（`main`）を本番として扱う可能性がある。`wrangler.jsonc` には正式ドメインの route があるため、`main` から `wrangler deploy` が走ると意図せず公開され得る。次の順序を守る。
+
+1. `production` ブランチを、代表者が承認した `main` のコミットから作成する（承認前は作成しない）。
+2. Cloudflare の Workers Builds でリポジトリを接続する際、**Production branch を `production` に設定する**。
+3. UI が初回ビルドを強制する場合は、**Deploy command を `npm run build` など非デプロイのコマンドにする**か、ビルドをキャンセルする。`wrangler deploy` を `main` で実行しない。
+4. カスタムドメイン（`easyw2in.kakuritux99a.f5.si`）は、`production` の設定と代表者の公開承認が完了するまで追加しない。`workers_dev` と `preview_urls` は無効なので、route が無ければ公開 URL は無い。
+5. 承認後、Deploy command を `npm run deploy` に戻し、`production` から初回デプロイする。
+6. デプロイ結果を確認してからカスタムドメインを割り当てる。
+
+ダッシュボードが `workers.dev` の URL を自動で有効にした場合は、公開前に無効化する。
+
+### 7.2 通常の反映手順
+
 1. `main` の検証済みコミットを確認（テスト・ビルド・検証が成功）。
 2. 代表者の承認後に `production` をそのコミットへ進める（通常のマージまたは fast-forward）。
 3. Cloudflare Workers Builds が `production` をビルドし、`npm run deploy` を実行。
@@ -169,9 +199,10 @@ dist/
 
 ## 9. 残存課題
 
-- `package-lock.json` の生成とコミット（Node 環境が必要）。
-- Wrangler の dry-run（Node 環境が必要）。
-- バックアップからの復元 UI の実操作確認。
+- `package-lock.json` の生成とコミット（Actions の artifact から）。
+- Wrangler の dry-run（Node 環境または Actions）。
+- Cloudflare 実環境（`wrangler dev` またはデプロイ後）での `_headers` 適用確認。特に Preview 用パスの解除と、拡張子省略時の挙動。
+- 復元の通常クリック操作（ネイティブのファイル選択）の人手確認。
 - 実 W2IN Box での検証（別途、代表者の許可が必要）。
 - モバイル、IME、画面読み上げの確認。
 - 署名鍵の保存方式（パスフレーズ暗号化など）の最終決定。

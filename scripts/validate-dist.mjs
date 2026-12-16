@@ -38,6 +38,46 @@ function directives(value) {
   return map;
 }
 
+/** Parse a Cloudflare _headers file: path line at column 0, indented header lines. */
+function headerBlocks(text) {
+  const blocks = [];
+  let current = null;
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) { current = null; continue; }
+    if (!/^\s/.test(raw)) {
+      current = { pattern: raw.trim(), lines: [] };
+      blocks.push(current);
+    } else if (current) {
+      current.lines.push(raw.trim());
+    }
+  }
+  return blocks;
+}
+
+function matchesPath(pattern, urlPath) {
+  if (pattern === urlPath) return true;
+  if (!pattern.includes("*")) return false;
+  const regex = new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+  return regex.test(urlPath);
+}
+
+/** Same intent as Cloudflare: every matching block applies, "! Name" removes. */
+function resolveHeaders(blocks, urlPath) {
+  const map = new Map();
+  for (const block of blocks) {
+    if (!matchesPath(block.pattern, urlPath)) continue;
+    for (const line of block.lines) {
+      const remove = line.match(/^!\s*(\S+)\s*$/);
+      if (remove) { map.delete(remove[1].toLowerCase()); continue; }
+      const index = line.indexOf(":");
+      if (index < 0) continue;
+      const name = line.slice(0, index).trim();
+      map.set(name.toLowerCase(), { name, value: line.slice(index + 1).trim() });
+    }
+  }
+  return map;
+}
+
 async function main() {
   if (!existsSync(dist)) {
     console.error("dist/ does not exist; run the build first");
@@ -60,11 +100,36 @@ async function main() {
   }
 
   const headers = await readFile(path.join(dist, "_headers"), "utf8");
-  for (const name of ["Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy"]) {
-    if (!new RegExp(`^\\s*${name}:`, "m").test(headers)) errors.push(`_headers is missing ${name}`);
+  const blocks = headerBlocks(headers);
+  const resolve = (urlPath) => resolveHeaders(blocks, urlPath);
+  const globalHeaders = resolve("/");
+  for (const name of ["content-security-policy", "x-content-type-options", "referrer-policy", "permissions-policy"]) {
+    if (!globalHeaders.has(name)) errors.push(`_headers is missing ${name} for /`);
   }
-  const headerCsp = headers.match(/^\s*Content-Security-Policy:\s*(.+)$/m)?.[1] || "";
-  if (!headerCsp.includes("frame-ancestors 'none'")) errors.push("_headers CSP must set frame-ancestors 'none'");
+  const headerCsp = globalHeaders.get("content-security-policy")?.value || "";
+  if (!headerCsp.includes("frame-ancestors 'none'")) errors.push("global CSP must set frame-ancestors 'none'");
+  if (globalHeaders.get("x-frame-options")?.value !== "DENY") errors.push("global X-Frame-Options must be DENY");
+  if (!headerCsp.includes("script-src 'self'")) errors.push("global CSP must keep script-src 'self'");
+
+  for (const previewPath of ["/src/ui/preview-host.html", "/src/ui/preview-host"]) {
+    const previewHeaders = resolve(previewPath);
+    const csp = previewHeaders.get("content-security-policy")?.value || "";
+    if (previewHeaders.has("x-frame-options")) errors.push(`${previewPath}: X-Frame-Options is not removed`);
+    if (!csp.includes("frame-ancestors 'self'")) errors.push(`${previewPath}: frame-ancestors 'self' is required`);
+    if (!csp.includes("script-src 'unsafe-inline'")) errors.push(`${previewPath}: inline scripts are required`);
+    if (csp.includes("script-src 'self'") || csp.includes("frame-ancestors 'none'")) errors.push(`${previewPath}: the global CSP was not replaced`);
+    if (csp === headerCsp) errors.push(`${previewPath}: CSP equals the global CSP`);
+  }
+
+  const previewHost = await readFile(path.join(dist, "src/ui/preview-host.html"), "utf8");
+  const previewMeta = previewHost.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)?.[1] || "";
+  const previewHeader = directives(resolve("/src/ui/preview-host.html").get("content-security-policy")?.value || "");
+  previewHeader.delete("frame-ancestors");
+  const previewMetaMap = directives(previewMeta);
+  for (const [key, value] of previewHeader) {
+    if ((previewMetaMap.get(key) || "") !== value) errors.push(`preview-host CSP differs for ${key}: header="${value}" meta="${previewMetaMap.get(key) || ""}"`);
+  }
+  if (/allow-same-origin/.test(previewHost)) errors.push("preview-host must not use allow-same-origin");
 
   const index = await readFile(path.join(dist, "index.html"), "utf8");
   const metaCsp = index.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)?.[1] || "";
