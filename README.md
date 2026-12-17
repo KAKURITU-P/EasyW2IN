@@ -1,8 +1,11 @@
 # EasyW2IN
 
-[???](README.ja.md) | [Portal](https://kakuritu-p.github.io/W2IN-Family/)
+[日本語](README.ja.md) | [Portal](https://kakuritu-p.github.io/W2IN-Family/)
 
-EasyW2IN is a browser-based visual editor for creating W2IN Input packages. It is designed to let users build custom Inputs with GUI editing and chain programming, without account registration or a custom backend.
+Create your own W2IN Input panel in a browser, without coding an app from scratch. EasyW2IN lets you design the UI visually, add behavior with chain programming, preview it, and export a `.w2in` package.
+
+- **Good for**: Users and makers who want a custom W2IN Input panel without setting up a backend or writing a full app.
+- **What you get**: Browser-based editor, local project storage, preview/sandbox, and `.w2in` export with optional browser-side signing.
 
 ## Get started
 
