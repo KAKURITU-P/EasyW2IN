@@ -29,7 +29,7 @@ EasyW2IN is a static web tool (Cloudflare Workers Static Assets). Project data i
 | --- | --- |
 | W2IN reference spec | W2IN 1.0 (`spec-v1.0` / commit `e1abd50`) |
 | Package format | `specVersion` 0.1 |
-| Session protocol | `protocolVersion` 1.0 |
+| Session protocol | `protocolVersion` 1 |
 | W2IN SDK in generated packages | 0.1.0 (minimal implementation for this tool) |
 
 ## Usage
