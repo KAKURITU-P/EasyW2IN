@@ -1,92 +1,63 @@
 # EasyW2IN
 
-W2IN向けビジュアルInput制作ツール（Visual W2IN Input Editor）
+[???](README.ja.md) | [Portal](https://kakuritu-p.github.io/W2IN-Family/)
 
-公開URL: <https://easyw2in.kakuritux99a.f5.si/>
+EasyW2IN is a browser-based visual editor for creating W2IN Input packages. It is designed to let users build custom Inputs with GUI editing and chain programming, without account registration or a custom backend.
 
-EasyW2IN は、プログラミング経験が少ない利用者でも、GUI とチェーンプログラミングで独自の W2IN Input を制作できる Web ベースの開発環境です。アカウント不要、専用バックエンド不要で、制作データの処理はブラウザ内で完結します。
+## Get started
 
-開発者: KAKURITU-P
+- **Use it**: <https://easyw2in.kakuritux99a.f5.si/>
+- **Status**: Public site is available; the project is under active development. Releases may be held until representative approval.
+- **Requirements**: A modern web browser
+- **License**: Apache License 2.0
 
-## 状態
+## Overview
 
-初期開発中の試作です。正式 Release は代表者の承認まで保留しています。Interface と Project 形式は変更される場合があります。
+EasyW2IN is a static web tool (Cloudflare Workers Static Assets). Project data is managed in the browser (IndexedDB). It can export W2IN packages (`.w2in`) and handle signing in the browser.
 
-## 主な機能
+## Key features
 
-- **Project** - IndexedDB による複数プロジェクト管理、プロジェクトファイル（`.ew2in`）への入出力。データはブラウザ内で管理する
-- **Designer** - Vertical / Horizontal / Grid / Free コンテナと、Button / Label / Slider / Switch / Text / D-Pad / Touchpad の配置（Joystick / Progress / Image は既存プロジェクトとの互換のため読み込めるが、初期パレットには出さない）
-- **Chains** - イベント駆動のノードエディター。分岐、変数、待機、繰り返し
-- **Preview** - 実際に出力する HTML/CSS/JS を sandbox iframe と模擬 W2IN SDK で実行。Preview の成功は実 W2IN Runtime への適合を保証しない
-- **Export** - 権限の抽出、アイコン、Ed25519 署名（ブラウザ内で処理）、`.w2in` パッケージ生成と自己検査
+- **Project management**: Multiple projects in IndexedDB and project file (`.ew2in`) import/export.
+- **Designer**: Vertical/Horizontal/Grid/Free containers and components including Button, Label, Slider, Switch, Text, D-Pad, and Touchpad. (Joystick/Progress/Image can be loaded for compatibility but are not in the normal add palette.)
+- **Chains**: Event-driven node editor for logic, variables, waits, and loops.
+- **Preview**: Runs generated HTML/CSS/JS in a sandbox iframe with a mock W2IN SDK. Preview behavior does not guarantee real W2IN Runtime behavior.
+- **Export**: Build output, icons, Ed25519 signing in browser, `.w2in` package output, and self-check.
 
-## W2IN 参照
+## Compatibility
 
-- 参照仕様: W2IN 1.0（`spec-v1.0` / commit `e1abd50`）
-- パッケージ形式: `specVersion` 0.1
-- セッションプロトコル: `protocolVersion` 1
-- 詳細: [W2IN 参照記録](docs/w2in-reference.md)
+| Item | Details |
+| --- | --- |
+| W2IN reference spec | W2IN 1.0 (`spec-v1.0` / commit `e1abd50`) |
+| Package format | `specVersion` 0.1 |
+| Session protocol | `protocolVersion` 1.0 |
+| W2IN SDK in generated packages | 0.1.0 (minimal implementation for this tool) |
 
-W2IN の規格・Runtime・SDK はこのリポジトリに含みません。EasyW2IN 独自の機能を W2IN Runtime に要求しません。
+## Usage
 
-## 起動
+1. Open the web app and create a project.
+2. Design the Input UI in Designer and add behavior with Chains.
+3. Run Preview to check behavior in the sandbox.
+4. Export a `.w2in` package (signing handled in browser as configured).
 
-ビルドは不要です。任意の静的 HTTP サーバーでリポジトリ直下を配信してください。
+## Security and limitations
 
-```powershell
-python -m http.server 8080
-# http://localhost:8080/
-```
+- **Preview is not runtime parity**: Preview uses a mock W2IN SDK; test exported packages in the actual W2IN runtime.
+- **Under development**: UI/project format may change. Back up important projects.
+- **Local/browser data**: Project data is stored in browser storage unless exported.
+- **Verification scope**: Automated Playwright smoke checks and local static serving were used in development; see docs for details.
 
-`file://` では ES Modules と IndexedDB が制限されるため、HTTP で起動してください。
+## Related projects
 
-## テスト
+- [W2IN Family portal](https://kakuritu-p.github.io/W2IN-Family/)
+- [W2In](https://github.com/KAKURITU-P/W2In)
+- [W2In-Pads](https://github.com/KAKURITU-P/W2In-Pads)
 
-Deno を使用します。
+## Documentation and development
 
-```powershell
-deno task test
-```
+- Development docs: [docs/](docs/)
+- Deployment notes: [docs/13-cloudflare-deployment.md](docs/13-cloudflare-deployment.md)
+- Local test: `python -m http.server 8000` then open `http://localhost:8000/`
 
-## 構成
+## License and notices
 
-```
-index.html            アプリの入口
-src/core/             プロジェクト、W2IN、ZIP、暗号、保存
-src/ui/               Designer / Chains / Preview / Export
-src/runtime/          生成パッケージに同梱するチェーン実行系
-src/lib/              i18n などの小さな共通処理
-vendor/               サードパーティ（ライセンス同梱）
-styles/               アプリのスタイル
-docs/                 設計・検証記録
-tests/                Deno テスト
-```
-
-## ドキュメント
-
-- [基本設計](docs/01-basic-design.md)
-- [技術選定](docs/02-technology-selection.md)
-- [プロジェクト形式](docs/03-project-format.md)
-- [Chains 実行モデル](docs/04-chain-execution-model.md)
-- [セキュリティ設計](docs/05-security-design.md)
-- [ロードマップ](docs/06-roadmap.md)
-- [検証記録](docs/07-verification.md)
-- [未決定事項・制限事項](docs/08-open-questions.md)
-- [UI/UX 品質監査](docs/09-ui-audit.md)
-- [コンポーネント設計の再評価](docs/10-component-design-review.md)
-- [入力意味と制作体験の改善](docs/11-input-semantics-and-usability.md)
-- [署名鍵の保存と配信オリジン](docs/12-key-storage-and-origin.md)
-- [Cloudflare Workers Static Assets への配信](docs/13-cloudflare-deployment.md)
-- [W2IN 参照記録](docs/w2in-reference.md)
-
-## セキュリティ
-
-- 秘密鍵はブラウザ内で生成し、外部へ送信しません。プロジェクトや `.w2in` には同梱しません。
-- Preview は `sandbox="allow-scripts"` の iframe で実行し、親のデータやネットワークへアクセスできないようにします。
-- 生成や署名は安全性の証明・公式認定ではありません。
-
-詳細: [セキュリティ設計](docs/05-security-design.md)
-
-## ライセンス
-
-Apache License 2.0（`LICENSE`）。生成物のライセンスは制作者が選択できます。同梱ライブラリの条件は `NOTICE` を参照してください。
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
