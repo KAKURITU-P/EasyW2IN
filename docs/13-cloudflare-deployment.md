@@ -12,7 +12,8 @@
 - 正式公開 URL: <https://easy.w2in.workers.dev/>（Worker 名 `easy`、`wrangler.easy.jsonc`、`workers_dev` 有効）
 - 旧公開 URL: <https://easyw2in.kakuritux99a.f5.si/>（Worker `easyw2in`、`wrangler.jsonc`）。当面維持し、削除や強制転送は代表者の承認まで行わない。
 - デプロイ設定は分離する。旧: `npm run deploy` / 新: `npm run deploy:easy`（dry-run も同様）。
-- `production` ブランチで公開を管理する。Cloudflare の各 Worker の Production branch を `production` にする。
+- 公開管理: 旧 Worker は `production`、新 Worker は `production-easy`。旧 `production` は変更しない。Cloudflare Workers Builds の新 Worker 側では、Production branch を `production-easy`、Deploy command を `npm run deploy:easy`（`--config wrangler.easy.jsonc` を明示）にする。
+- 2026-12-18: Deno 経由の Wrangler 4.173.1 で Worker `easy` を初回デプロイした。公開 URL は <https://easy.w2in.workers.dev/>（Version ID `d7ab3c09-c758-4e40-ad6a-8e66b01fdd6f`）。旧 URL <https://easyw2in.kakuritux99a.f5.si/> も引き続き動作する。
 - プロジェクトと署名鍵の移行は手動。手順は [公開先の移行](14-origin-migration.md)（日英）。
 
 この文書は公開基盤の準備までを扱う。実際の DNS 登録・デプロイ・正式公開は代表者の承認後に行う。
@@ -118,6 +119,17 @@ dist/
 2. `npm run build`
 3. `npm run validate`
 4. `npm run deploy`（内部で 2〜3 を再実行し、`wrangler deploy`）
+
+Node.js が無い環境では Deno 経由で実行できる。`node_modules/` と `deno.lock` はコミットしない。
+
+```powershell
+deno install npm:wrangler@4.173.1
+deno run -A npm:wrangler@4.173.1 login --device
+deno run -A npm:wrangler@4.173.1 deploy --dry-run --config wrangler.easy.jsonc
+deno run -A npm:wrangler@4.173.1 deploy --config wrangler.easy.jsonc
+```
+
+注意: `deno install` が `package.json` の `devDependencies` を `dependencies` に書き換える場合がある。実行後に `git diff package.json` を確認し、意図しない変更を戻す。
 
 **ロックファイル**: `package-lock.json`（lockfileVersion 3、137 パッケージ）をコミット済み。`wrangler` は `4.173.1`、すべて `registry.npmjs.org` から取得し、integrity を持つ。以後は `npm ci` を使う。Actions 上で `npm ci` → `npm run build` → `npm run validate` → `npm run dry-run` が実行される。
 
