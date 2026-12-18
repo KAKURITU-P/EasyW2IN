@@ -9,7 +9,7 @@
 
 ## はじめに
 
-- **利用する**: <https://easyw2in.kakuritux99a.f5.si/>
+- **利用する**: <https://easy.w2in.workers.dev/>
 - **状態**: 公開サイトは利用可能です。開発は継続中で、Release は代表の承認まで保留される場合があります。
 - **動作環境**: モダンな Web ブラウザ
 - **ライセンス**: Apache License 2.0
@@ -59,6 +59,7 @@ EasyW2IN は静的 Web ツール（Cloudflare Workers Static Assets）です。�
 
 - 開発ドキュメント: [docs/](docs/)
 - 配備メモ: [docs/13-cloudflare-deployment.md](docs/13-cloudflare-deployment.md)
+- 新しい URL へのプロジェクトと署名鍵の移行: [docs/14-origin-migration.md](docs/14-origin-migration.md)
 - ローカル確認: `python -m http.server 8000` を実行し `http://localhost:8000/` を開く
 
 ## ライセンスと帰属

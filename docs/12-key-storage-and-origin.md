@@ -4,6 +4,7 @@
 - 対象: 現行実装（`72b0728` 以降）
 - 方針: ここでは設計案までを示す。配信先の変更、鍵保存方式の変更は代表者の承認後に実施する。
 - 2026-12-16 の決定: 公開先は Cloudflare Workers Static Assets の専用オリジン `https://easyw2in.kakuritux99a.f5.si/`。これにより GitHub Pages の同一オリジン問題は解消する。鍵の保存方式は未決定のまま。配信の詳細は [Cloudflare 配信](13-cloudflare-deployment.md)。
+- 2026-12-18: 公開先を `https://easy.w2in.workers.dev/` へ移行（旧 URL は当面維持）。専用オリジンという方針は変わらない。移行手順は [公開先の移行](14-origin-migration.md)。
 
 ## 1. 現在の保存場所
 

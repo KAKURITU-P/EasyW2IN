@@ -151,7 +151,7 @@ async function main() {
     if (!existsSync(path.join(dist, clean))) errors.push(`index.html references a missing file: ${target}`);
   }
 
-  const publicUrl = "https://easyw2in.kakuritux99a.f5.si/";
+  const publicUrl = "https://easy.w2in.workers.dev/";
   const canonical = index.match(/rel="canonical" href="([^"]+)"/)?.[1] || "";
   const ogUrl = index.match(/property="og:url" content="([^"]+)"/)?.[1] || "";
   const ogImage = index.match(/property="og:image" content="([^"]+)"/)?.[1] || "";

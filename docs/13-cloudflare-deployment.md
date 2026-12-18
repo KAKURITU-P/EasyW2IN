@@ -7,6 +7,14 @@
 - リポジトリ: `KAKURITU-P/EasyW2IN`
 - 開発ブランチ: `main` / 正式公開ブランチ: `production`
 
+## 0. 公開先の移行（2026-12-18）
+
+- 正式公開 URL: <https://easy.w2in.workers.dev/>（Worker 名 `easy`、`wrangler.easy.jsonc`、`workers_dev` 有効）
+- 旧公開 URL: <https://easyw2in.kakuritux99a.f5.si/>（Worker `easyw2in`、`wrangler.jsonc`）。当面維持し、削除や強制転送は代表者の承認まで行わない。
+- デプロイ設定は分離する。旧: `npm run deploy` / 新: `npm run deploy:easy`（dry-run も同様）。
+- `production` ブランチで公開を管理する。Cloudflare の各 Worker の Production branch を `production` にする。
+- プロジェクトと署名鍵の移行は手動。手順は [公開先の移行](14-origin-migration.md)（日英）。
+
 この文書は公開基盤の準備までを扱う。実際の DNS 登録・デプロイ・正式公開は代表者の承認後に行う。
 
 ## 1. 配信用ディレクトリ

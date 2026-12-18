@@ -10,8 +10,11 @@
     "build": "node scripts/build-dist.mjs",
     "validate": "node scripts/validate-dist.mjs",
     "preview": "npm run build && wrangler dev",
+    "preview:easy": "npm run build && wrangler dev --config wrangler.easy.jsonc",
     "dry-run": "npm run build && npm run validate && wrangler deploy --dry-run",
-    "deploy": "npm run build && npm run validate && wrangler deploy"
+    "dry-run:easy": "npm run build && npm run validate && wrangler deploy --dry-run --config wrangler.easy.jsonc",
+    "deploy": "npm run build && npm run validate && wrangler deploy",
+    "deploy:easy": "npm run build && npm run validate && wrangler deploy --config wrangler.easy.jsonc"
   },
   "devDependencies": {
     "wrangler": "4.173.1"

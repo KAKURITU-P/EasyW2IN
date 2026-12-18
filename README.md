@@ -9,7 +9,7 @@ Create your own W2IN Input panel in a browser, without coding an app from scratc
 
 ## Get started
 
-- **Use it**: <https://easyw2in.kakuritux99a.f5.si/>
+- **Use it**: <https://easy.w2in.workers.dev/>
 - **Status**: Public site is available; the project is under active development. Releases may be held until representative approval.
 - **Requirements**: A modern web browser
 - **License**: Apache License 2.0
@@ -59,6 +59,7 @@ EasyW2IN is a static web tool (Cloudflare Workers Static Assets). Project data i
 
 - Development docs: [docs/](docs/)
 - Deployment notes: [docs/13-cloudflare-deployment.md](docs/13-cloudflare-deployment.md)
+- Moving projects and signing keys to the new URL: [docs/14-origin-migration.md](docs/14-origin-migration.md)
 - Local test: `python -m http.server 8000` then open `http://localhost:8000/`
 
 ## License and notices
